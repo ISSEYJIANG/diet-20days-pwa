@@ -1,6 +1,6 @@
 /* =========================================================
    20天穩定減脂｜智慧飲食追蹤 PWA — Custom Styles
-   iPhone Safe-Area, Modern Card Depth, Smooth Interactions
+   iPhone Safe-Area, Mobile-Readable Typography (14px-18px+)
    ========================================================= */
 
 :root {
@@ -20,11 +20,21 @@
 html {
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: none;
+  font-size: 16px;
 }
 
 body {
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
   min-height: 100dvh;
+}
+
+/* Guarantee >= 16px on all form controls to prevent iOS Safari zoom and improve legibility */
+input,
+select,
+textarea {
+  font-size: 16px;
 }
 
 /* Safe area top padding for Dynamic Island / Notch */
@@ -34,7 +44,7 @@ body {
 
 /* Safe area bottom padding for iPhone Home Indicator */
 .app-bottom-nav {
-  padding-bottom: calc(var(--safe-bottom) + 0.4rem);
+  padding-bottom: calc(var(--safe-bottom) + 0.45rem);
 }
 
 /* Modern elevated card with breathable feel */
@@ -49,9 +59,9 @@ body {
 .form-input {
   width: 100%;
   border-radius: 0.75rem;
-  padding: 0.6rem 0.8rem;
+  padding: 0.65rem 0.85rem;
   font-size: 16px;
-  line-height: 1.35;
+  line-height: 1.4;
   background-color: #f8fafc;
   border: 1px solid #e2e8f0;
   color: #0f172a;
@@ -76,16 +86,17 @@ body {
   box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.18);
 }
 
-/* Bottom Navigation Items */
+/* Bottom Navigation Items (15px text + 24px icon) */
 .nav-item {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0.2rem;
-  padding: 0.4rem 0.25rem;
+  gap: 0.25rem;
+  padding: 0.45rem 0.2rem;
   border-radius: 0.85rem;
-  font-size: 11px;
+  font-size: 15px;
+  line-height: 1.15;
   font-weight: 600;
   color: #64748b;
   transition: color 0.18s ease, transform 0.12s ease;
@@ -109,17 +120,17 @@ body {
 
 /* AI Tab Full-Height Chat Container */
 .ai-tab-container {
-  height: calc(100dvh - 3.5rem - var(--safe-top) - 4.75rem - var(--safe-bottom) - 1.25rem);
+  height: calc(100dvh - 4rem - var(--safe-top) - 5.4rem - var(--safe-bottom) - 1.25rem);
   min-height: 440px;
 }
 
-/* Quick Chips */
+/* Quick Chips (14px readable) */
 .ai-chip {
   white-space: nowrap;
   flex-shrink: 0;
-  padding: 0.42rem 0.75rem;
+  padding: 0.5rem 0.9rem;
   border-radius: 9999px;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   background-color: #ffffff;
   border: 1px solid rgba(15, 23, 42, 0.08);
@@ -193,12 +204,12 @@ body {
 
 /* AI Prose Formatting */
 .ai-prose p + p {
-  margin-top: 0.45rem;
+  margin-top: 0.55rem;
 }
 
 .ai-prose ul,
 .ai-prose ol {
-  margin: 0.4rem 0 0.4rem 1.15rem;
+  margin: 0.45rem 0 0.45rem 1.25rem;
 }
 
 .ai-prose ul {
@@ -210,7 +221,7 @@ body {
 }
 
 .ai-prose li + li {
-  margin-top: 0.2rem;
+  margin-top: 0.28rem;
 }
 
 .ai-prose strong {
@@ -258,19 +269,19 @@ body {
   }
 }
 
-/* Toast Notification */
+/* Toast Notification (15px readable) */
 .toast-bar {
   position: fixed;
   left: 50%;
-  bottom: calc(5.2rem + var(--safe-bottom));
+  bottom: calc(6rem + var(--safe-bottom));
   transform: translateX(-50%);
   z-index: 70;
   max-width: calc(100vw - 2rem);
-  padding: 0.65rem 1.1rem;
+  padding: 0.7rem 1.25rem;
   border-radius: 9999px;
   background-color: #0f172a;
   color: #f8fafc;
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
   box-shadow: 0 10px 25px rgba(15, 23, 42, 0.25);
   animation: toastIn 0.2s ease-out;
@@ -283,8 +294,8 @@ body {
 
 /* Typing dots animation */
 .typing-dot {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: 9999px;
   background-color: #10b981;
   animation: bounceDot 1.2s infinite ease-in-out;

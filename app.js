@@ -429,7 +429,7 @@
     const formatInline = (line) =>
       line
         .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-        .replace(/`([^`]+)`/g, '<code class="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[12px]">$1</code>');
+        .replace(/`([^`]+)`/g, '<code class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-sm">$1</code>');
 
     for (const rawLine of lines) {
       const line = rawLine.trim();
@@ -541,9 +541,9 @@
     const start = parseLocalDate(state.profile.startDate || getLocalDateStr());
     const current = parseLocalDate(selectedDate);
     const diff = Math.floor((current - start) / 86400000) + 1;
-    if (diff < 1) return '尚未開始';
-    if (diff > 20) return `Day ${diff}（已達標 20 天）`;
-    return `Day ${diff} / 20`;
+    if (diff < 1) return '未開始';
+    if (diff > 20) return `Day ${diff}`;
+    return `Day ${diff}/20`;
   }
 
   function normalizeCategory(cat) {
@@ -623,30 +623,30 @@
       ring.setAttribute('stroke', '#10B981');
       remLabel.textContent = '剩餘額度';
       remVal.textContent = formatNumber(limit);
-      remVal.className = 'text-2xl font-extrabold tracking-tight tabular-nums text-slate-900 dark:text-white leading-tight mt-0.5';
+      remVal.className = 'text-[28px] font-extrabold tracking-tight tabular-nums text-slate-900 dark:text-white leading-tight mt-0.5';
       badge.textContent = '尚未開始記錄';
-      badge.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300';
+      badge.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-sm font-semibold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300';
     } else if (remaining >= limit * 0.15) {
       ring.setAttribute('stroke', '#10B981');
       remLabel.textContent = '剩餘額度';
       remVal.textContent = formatNumber(remaining);
-      remVal.className = 'text-2xl font-extrabold tracking-tight tabular-nums text-emerald-600 dark:text-emerald-400 leading-tight mt-0.5';
+      remVal.className = 'text-[28px] font-extrabold tracking-tight tabular-nums text-emerald-600 dark:text-emerald-400 leading-tight mt-0.5';
       badge.textContent = '穩健控制中';
-      badge.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300';
+      badge.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-sm font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300';
     } else if (remaining >= 0) {
       ring.setAttribute('stroke', '#F59E0B');
       remLabel.textContent = '剩餘額度';
       remVal.textContent = formatNumber(remaining);
-      remVal.className = 'text-2xl font-extrabold tracking-tight tabular-nums text-amber-600 dark:text-amber-400 leading-tight mt-0.5';
+      remVal.className = 'text-[28px] font-extrabold tracking-tight tabular-nums text-amber-600 dark:text-amber-400 leading-tight mt-0.5';
       badge.textContent = '接近每日上限';
-      badge.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300';
+      badge.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-sm font-semibold bg-amber-50 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300';
     } else {
       ring.setAttribute('stroke', '#F43F5E');
       remLabel.textContent = '超出額度';
       remVal.textContent = `+${formatNumber(Math.abs(remaining))}`;
-      remVal.className = 'text-2xl font-extrabold tracking-tight tabular-nums text-rose-600 dark:text-rose-400 leading-tight mt-0.5';
+      remVal.className = 'text-[28px] font-extrabold tracking-tight tabular-nums text-rose-600 dark:text-rose-400 leading-tight mt-0.5';
       badge.textContent = '微幅超標 · 下餐調整';
-      badge.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300';
+      badge.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-sm font-semibold bg-rose-50 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300';
     }
 
     document.getElementById('consumedCalories').textContent = formatNumber(consumed);
@@ -690,12 +690,12 @@
       .map(
         (p) => `
         <button type="button" data-quick-preset="${escapeHtml(p.id)}"
-          class="shrink-0 px-3 py-2 rounded-xl bg-white dark:bg-[#141D26] border border-slate-200/80 dark:border-slate-800 hover:border-emerald-400 active:scale-95 transition text-left shadow-xs">
-          <div class="text-xs font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1">
+          class="shrink-0 px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#141D26] border border-slate-200/80 dark:border-slate-800 hover:border-emerald-400 active:scale-95 transition text-left shadow-xs">
+          <div class="text-[15px] font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1">
             <span class="text-emerald-500">＋</span>
-            <span class="max-w-[140px] truncate">${escapeHtml(p.name)}</span>
+            <span class="max-w-[165px] truncate">${escapeHtml(p.name)}</span>
           </div>
-          <div class="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+          <div class="text-sm text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
             ${formatNumber(p.calories)} kcal · 蛋 ${formatNumber(p.protein, 1)}g
           </div>
         </button>
@@ -719,18 +719,18 @@
               const fatNote = (m.hiddenFatRisk || '').trim();
               const isHighFat = /高|炸|裹粉|沙拉醬|滷汁|偏油|多油/.test(fatNote);
               return `
-                <div class="py-3 first:pt-2 last:pb-1 border-t border-slate-100 dark:border-slate-800/80 flex items-start justify-between gap-2.5">
+                <div class="py-3.5 first:pt-2.5 last:pb-1 border-t border-slate-100 dark:border-slate-800/80 flex items-start justify-between gap-2.5">
                   <div class="min-w-0 flex-1">
-                    <div class="flex items-center gap-1.5 flex-wrap">
-                      <p class="text-[13px] font-bold text-slate-900 dark:text-white leading-snug">${escapeHtml(m.name)}</p>
-                      ${m.time ? `<span class="text-[10px] text-slate-400 tabular-nums">${escapeHtml(m.time)}</span>` : ''}
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <p class="text-base font-bold text-slate-900 dark:text-white leading-snug">${escapeHtml(m.name)}</p>
+                      ${m.time ? `<span class="text-sm text-slate-400 tabular-nums">${escapeHtml(m.time)}</span>` : ''}
                     </div>
-                    <p class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
-                      碳水 ${formatNumber(m.carbs, 1)}g · 蛋白 ${formatNumber(m.protein, 1)}g · 脂肪 ${formatNumber(m.fat, 1)}g
+                    <p class="text-sm text-slate-500 dark:text-slate-400 tabular-nums mt-1">
+                      碳 ${formatNumber(m.carbs, 1)}g · 蛋 ${formatNumber(m.protein, 1)}g · 脂 ${formatNumber(m.fat, 1)}g
                     </p>
                     ${
                       fatNote
-                        ? `<p class="mt-1 inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-md ${
+                        ? `<p class="mt-1.5 inline-flex items-center gap-1 text-sm px-2.5 py-0.5 rounded-lg ${
                             isHighFat
                               ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
                               : 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
@@ -740,31 +740,31 @@
                   </div>
                   <div class="flex items-center gap-1.5 shrink-0">
                     <div class="text-right mr-1">
-                      <span class="text-sm font-extrabold tabular-nums text-slate-900 dark:text-white">${formatNumber(m.calories)}</span>
-                      <span class="block text-[10px] text-slate-400">kcal</span>
+                      <span class="text-lg font-extrabold tabular-nums text-slate-900 dark:text-white leading-tight">${formatNumber(m.calories)}</span>
+                      <span class="block text-sm text-slate-400 leading-tight">kcal</span>
                     </div>
                     <button type="button" data-edit-meal="${escapeHtml(m.id)}" aria-label="編輯餐點"
-                      class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs flex items-center justify-center transition">✏️</button>
+                      class="w-9 h-9 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-base flex items-center justify-center transition">✏️</button>
                     <button type="button" data-delete-meal="${escapeHtml(m.id)}" aria-label="刪除餐點"
-                      class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-rose-100 dark:bg-slate-800 dark:hover:bg-rose-950/70 text-xs flex items-center justify-center transition">🗑️</button>
+                      class="w-9 h-9 rounded-lg bg-slate-100 hover:bg-rose-100 dark:bg-slate-800 dark:hover:bg-rose-950/70 text-base flex items-center justify-center transition">🗑️</button>
                   </div>
                 </div>
               `;
             })
             .join('')
-        : `<p class="pt-2 pb-1 text-xs text-slate-400 dark:text-slate-500 border-t border-slate-100 dark:border-slate-800/80">尚無紀錄</p>`;
+        : `<p class="pt-2.5 pb-1 text-sm text-slate-400 dark:text-slate-500 border-t border-slate-100 dark:border-slate-800/80">尚無紀錄</p>`;
 
       return `
         <div class="card px-4 py-3.5">
           <div class="flex items-center justify-between gap-2 pb-2">
             <div class="flex items-center gap-2">
-              <span class="text-base leading-none">${cat.icon}</span>
-              <h3 class="text-sm font-bold text-slate-900 dark:text-white">${cat.label}</h3>
+              <span class="text-lg leading-none">${cat.icon}</span>
+              <h3 class="text-[17px] font-bold text-slate-900 dark:text-white">${cat.label}</h3>
             </div>
             <div class="flex items-center gap-2">
-              <span class="text-xs font-bold tabular-nums text-slate-600 dark:text-slate-300">${formatNumber(subCal)} kcal</span>
+              <span class="text-[15px] font-bold tabular-nums text-slate-600 dark:text-slate-300">${formatNumber(subCal)} kcal</span>
               <button type="button" data-add-cat="${cat.id}" aria-label="新增${cat.label}"
-                class="w-7 h-7 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 text-sm font-bold flex items-center justify-center active:scale-95 transition">＋</button>
+                class="w-9 h-9 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 text-lg font-bold flex items-center justify-center active:scale-95 transition">＋</button>
             </div>
           </div>
           <div>${itemsHtml}</div>
@@ -1061,14 +1061,14 @@ ${presetsSummary}
     if (!container) return;
 
     const welcomeHtml = `
-      <div class="chat-bubble-ai p-4 space-y-2">
+      <div class="chat-bubble-ai p-4 space-y-2.5">
         <div class="flex items-center gap-2">
-          <span class="w-7 h-7 rounded-full bg-emerald-100 dark:bg-emerald-900/60 flex items-center justify-center text-sm">🥗</span>
-          <span class="text-xs font-bold text-emerald-700 dark:text-emerald-300">20天減脂防呆教練（雲端安全連線）</span>
+          <span class="w-8 h-8 rounded-full bg-emerald-100 dark:bg-emerald-900/60 flex items-center justify-center text-base">🥗</span>
+          <span class="text-[15px] font-bold text-emerald-700 dark:text-emerald-300">20天減脂防呆教練（雲端安全連線）</span>
         </div>
-        <div class="text-[13px] leading-relaxed text-slate-700 dark:text-slate-200 space-y-1.5">
-          <p>嗨！直接點下方 <strong>📸 拍照記錄</strong>（拍餐點）或 <strong>🖼️ 從相簿選取</strong>（上傳營養標示），也可以直接打字告訴我你吃了什麼。</p>
-          <p class="text-xs text-slate-500 dark:text-slate-400">✨ 若烹調方式、用油量或份量不明確，我會先問 2～3 個簡短問題再算精準數字，並幫你標出隱形油脂與一鍵同步至試算表！</p>
+        <div class="text-base leading-relaxed text-slate-700 dark:text-slate-200 space-y-2">
+          <p>嗨！直接點下方 <strong>📸 拍照記錄</strong>（拍餐點）或 <strong>🖼️ 相簿選取</strong>（上傳營養標示），也可以直接打字告訴我你吃了什麼。</p>
+          <p class="text-sm text-slate-500 dark:text-slate-400">✨ 若烹調方式、用油量或份量不明確，我會先問 2～3 個簡短問題再算精準數字，並標出隱形油脂讓您一鍵入帳！</p>
         </div>
       </div>
     `;
@@ -1078,13 +1078,13 @@ ${presetsSummary}
         if (msg.role === 'user') {
           return `
             <div class="flex justify-end">
-              <div class="chat-bubble-user max-w-[85%] px-3.5 py-2.5 space-y-2 shadow-sm">
+              <div class="chat-bubble-user max-w-[88%] px-4 py-3 space-y-2 shadow-sm">
                 ${
                   msg.imageThumb
-                    ? `<img src="${msg.imageThumb}" alt="上傳餐點照" class="rounded-xl max-h-44 w-auto object-cover border border-white/25" />`
+                    ? `<img src="${msg.imageThumb}" alt="上傳餐點照" class="rounded-xl max-h-48 w-auto object-cover border border-white/25" />`
                     : ''
                 }
-                ${msg.text ? `<p class="text-[13px] leading-relaxed whitespace-pre-wrap">${escapeHtml(msg.text)}</p>` : ''}
+                ${msg.text ? `<p class="text-base leading-relaxed whitespace-pre-wrap">${escapeHtml(msg.text)}</p>` : ''}
               </div>
             </div>
           `;
@@ -1092,39 +1092,39 @@ ${presetsSummary}
 
         const mealCardsHtml =
           Array.isArray(msg.parsedMeals) && msg.parsedMeals.length
-            ? `<div class="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+            ? `<div class="mt-3.5 pt-3.5 border-t border-slate-100 dark:border-slate-800 space-y-3">
                 ${msg.parsedMeals
                   .map((m, mealIdx) => {
                     const optionsHtml = CATEGORIES.map(
                       (c) => `<option value="${c.id}" ${c.id === m.category ? 'selected' : ''}>${c.icon} ${c.label}</option>`
                     ).join('');
                     return `
-                      <div class="rounded-xl bg-slate-50 dark:bg-[#0E151D] border border-slate-200/80 dark:border-slate-700/70 p-3 space-y-2">
+                      <div class="rounded-xl bg-slate-50 dark:bg-[#0E151D] border border-slate-200/80 dark:border-slate-700/70 p-3.5 space-y-2.5">
                         <div class="flex items-start justify-between gap-2">
                           <div class="min-w-0">
-                            <p class="text-[13px] font-bold text-slate-900 dark:text-white leading-snug">${escapeHtml(m.name)}</p>
-                            <div class="flex items-center gap-1.5 mt-1">
+                            <p class="text-base font-bold text-slate-900 dark:text-white leading-snug">${escapeHtml(m.name)}</p>
+                            <div class="flex items-center gap-1.5 mt-1.5">
                               <select data-ai-cat-msg="${msgIdx}" data-ai-cat-meal="${mealIdx}"
-                                class="text-[11px] font-semibold rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2 py-0.5 text-slate-700 dark:text-slate-200">
+                                class="text-[16px] font-semibold rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-slate-700 dark:text-slate-200">
                                 ${optionsHtml}
                               </select>
                             </div>
                           </div>
                           <div class="text-right shrink-0">
-                            <span class="text-base font-extrabold tabular-nums text-emerald-600 dark:text-emerald-400">${formatNumber(m.calories)}</span>
-                            <span class="block text-[10px] text-slate-400">kcal</span>
+                            <span class="text-xl font-extrabold tabular-nums text-emerald-600 dark:text-emerald-400 leading-tight">${formatNumber(m.calories)}</span>
+                            <span class="block text-sm text-slate-400 leading-tight">kcal</span>
                           </div>
                         </div>
 
-                        <div class="grid grid-cols-3 gap-1.5 text-center text-[11px] tabular-nums">
-                          <div class="rounded-lg bg-amber-50/80 dark:bg-amber-950/40 py-1 text-amber-800 dark:text-amber-300 font-semibold">碳水 ${formatNumber(m.carbs, 1)}g</div>
-                          <div class="rounded-lg bg-blue-50/80 dark:bg-blue-950/40 py-1 text-blue-800 dark:text-blue-300 font-semibold">蛋白 ${formatNumber(m.protein, 1)}g</div>
-                          <div class="rounded-lg bg-rose-50/80 dark:bg-rose-950/40 py-1 text-rose-800 dark:text-rose-300 font-semibold">脂肪 ${formatNumber(m.fat, 1)}g</div>
+                        <div class="grid grid-cols-3 gap-1.5 text-center text-sm tabular-nums">
+                          <div class="rounded-lg bg-amber-50/80 dark:bg-amber-950/40 py-1.5 text-amber-800 dark:text-amber-300 font-semibold">碳 ${formatNumber(m.carbs, 1)}g</div>
+                          <div class="rounded-lg bg-blue-50/80 dark:bg-blue-950/40 py-1.5 text-blue-800 dark:text-blue-300 font-semibold">蛋 ${formatNumber(m.protein, 1)}g</div>
+                          <div class="rounded-lg bg-rose-50/80 dark:bg-rose-950/40 py-1.5 text-rose-800 dark:text-rose-300 font-semibold">脂 ${formatNumber(m.fat, 1)}g</div>
                         </div>
 
                         ${
                           m.hiddenFatRisk
-                            ? `<div class="rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-900/50 px-2.5 py-1.5 text-[11px] text-amber-800 dark:text-amber-200 leading-snug">
+                            ? `<div class="rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-900/50 px-3 py-2 text-sm text-amber-800 dark:text-amber-200 leading-relaxed">
                                  <strong>🫧 隱形油脂提醒：</strong>${escapeHtml(m.hiddenFatRisk)}
                                </div>`
                             : ''
@@ -1132,15 +1132,15 @@ ${presetsSummary}
 
                         <div class="flex items-center gap-2 pt-0.5">
                           <button type="button" data-add-ai-msg="${msgIdx}" data-add-ai-meal="${mealIdx}"
-                            class="flex-1 h-9 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1 active:scale-[0.98] transition ${
+                            class="flex-1 h-11 rounded-xl text-[15px] font-bold inline-flex items-center justify-center gap-1 active:scale-[0.98] transition ${
                               m.added
                                 ? 'bg-slate-200 dark:bg-slate-800 text-emerald-700 dark:text-emerald-400'
                                 : 'bg-emerald-500 hover:bg-emerald-600 text-white shadow-sm shadow-emerald-500/20'
                             }">
-                            ${m.added ? '✓ 已加入紀錄（再加一份）' : '＋ 一鍵加入今日紀錄'}
+                            ${m.added ? '✓ 已加入（再加一份）' : '＋ 一鍵加入紀錄'}
                           </button>
                           <button type="button" data-save-preset-msg="${msgIdx}" data-save-preset-meal="${mealIdx}" title="存入常吃餐點基準庫"
-                            class="h-9 px-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-xs font-semibold active:scale-95 transition">
+                            class="h-11 px-3 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-sm font-bold whitespace-nowrap active:scale-95 transition">
                             ⭐ 常吃
                           </button>
                         </div>
@@ -1153,8 +1153,8 @@ ${presetsSummary}
 
         return `
           <div class="flex justify-start">
-            <div class="chat-bubble-ai max-w-[92%] p-3.5">
-              <div class="text-[13px] leading-relaxed text-slate-700 dark:text-slate-200 ai-prose">
+            <div class="chat-bubble-ai max-w-[94%] p-4">
+              <div class="text-base leading-relaxed text-slate-700 dark:text-slate-200 ai-prose">
                 ${renderSafeMarkdown(msg.text)}
               </div>
               ${mealCardsHtml}
@@ -1167,11 +1167,11 @@ ${presetsSummary}
     const loadingHtml = isAiLoading
       ? `
         <div class="flex justify-start">
-          <div class="chat-bubble-ai px-4 py-3 flex items-center gap-2">
+          <div class="chat-bubble-ai px-4 py-3.5 flex items-center gap-2">
             <span class="typing-dot"></span>
             <span class="typing-dot"></span>
             <span class="typing-dot"></span>
-            <span class="text-xs text-slate-400 ml-1">透過 GAS 中轉站分析中…</span>
+            <span class="text-sm text-slate-400 ml-1">透過 GAS 中轉站分析中…</span>
           </div>
         </div>
       `
@@ -1327,7 +1327,7 @@ ${presetsSummary}
     }
 
     const loggedCount = loggedDates.length;
-    document.getElementById('statLoggedDays').textContent = `${loggedCount} / ${dates.length}`;
+    document.getElementById('statLoggedDays').textContent = `${loggedCount}/${dates.length}`;
     document.getElementById('statAvgCalories').textContent = loggedCount
       ? formatNumber(totalCaloriesLogged / loggedCount)
       : '--';
@@ -1344,24 +1344,30 @@ ${presetsSummary}
     const avgG = (g) => (loggedCount > 0 ? formatNumber(g / loggedCount, 1) : '0');
 
     document.getElementById('macroLegendDetails').innerHTML = `
-      <div class="space-y-2.5">
-        <div class="flex items-center justify-between">
-          <span class="flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>碳水</span>
-          <span class="tabular-nums font-bold text-slate-900 dark:text-white">${pct(carbKcal)}%</span>
+      <div class="space-y-3">
+        <div>
+          <div class="flex items-center justify-between text-[15px]">
+            <span class="flex items-center gap-1.5 font-bold text-slate-700 dark:text-slate-200"><span class="w-3 h-3 rounded-full bg-amber-400 shrink-0"></span>碳水</span>
+            <span class="tabular-nums font-extrabold text-slate-900 dark:text-white">${pct(carbKcal)}%</span>
+          </div>
+          <p class="text-sm text-slate-400 pl-4.5">日均 ${avgG(totalCarbs)}g</p>
         </div>
-        <p class="text-[10px] text-slate-400 -mt-1.5 pl-4">日均 ${avgG(totalCarbs)}g</p>
 
-        <div class="flex items-center justify-between">
-          <span class="flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200"><span class="w-2.5 h-2.5 rounded-full bg-blue-500"></span>蛋白質</span>
-          <span class="tabular-nums font-bold text-slate-900 dark:text-white">${pct(protKcal)}%</span>
+        <div>
+          <div class="flex items-center justify-between text-[15px]">
+            <span class="flex items-center gap-1.5 font-bold text-slate-700 dark:text-slate-200"><span class="w-3 h-3 rounded-full bg-blue-500 shrink-0"></span>蛋白質</span>
+            <span class="tabular-nums font-extrabold text-slate-900 dark:text-white">${pct(protKcal)}%</span>
+          </div>
+          <p class="text-sm text-slate-400 pl-4.5">日均 ${avgG(totalProtein)}g</p>
         </div>
-        <p class="text-[10px] text-slate-400 -mt-1.5 pl-4">日均 ${avgG(totalProtein)}g</p>
 
-        <div class="flex items-center justify-between">
-          <span class="flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>脂肪</span>
-          <span class="tabular-nums font-bold text-slate-900 dark:text-white">${pct(fatKcal)}%</span>
+        <div>
+          <div class="flex items-center justify-between text-[15px]">
+            <span class="flex items-center gap-1.5 font-bold text-slate-700 dark:text-slate-200"><span class="w-3 h-3 rounded-full bg-rose-500 shrink-0"></span>脂肪</span>
+            <span class="tabular-nums font-extrabold text-slate-900 dark:text-white">${pct(fatKcal)}%</span>
+          </div>
+          <p class="text-sm text-slate-400 pl-4.5">日均 ${avgG(totalFat)}g</p>
         </div>
-        <p class="text-[10px] text-slate-400 -mt-1.5 pl-4">日均 ${avgG(totalFat)}g</p>
       </div>
     `;
 
@@ -1422,7 +1428,7 @@ ${presetsSummary}
           legend: {
             display: true,
             position: 'bottom',
-            labels: { color: textColor, boxWidth: 12, font: { size: 11 } }
+            labels: { color: textColor, boxWidth: 14, font: { size: 13 } }
           },
           tooltip: {
             callbacks: {
@@ -1438,13 +1444,13 @@ ${presetsSummary}
         scales: {
           x: {
             grid: { display: false },
-            ticks: { color: textColor, font: { size: 10 }, maxRotation: 0, autoSkip: true }
+            ticks: { color: textColor, font: { size: 12 }, maxRotation: 0, autoSkip: true }
           },
           y: {
             beginAtZero: true,
             suggestedMax: Math.round(limit * 1.2),
             grid: { color: gridColor },
-            ticks: { color: textColor, font: { size: 10 } }
+            ticks: { color: textColor, font: { size: 12 } }
           }
         }
       }
@@ -1513,12 +1519,12 @@ ${presetsSummary}
         scales: {
           x: {
             grid: { display: false },
-            ticks: { color: textColor, font: { size: 11, weight: '600' } }
+            ticks: { color: textColor, font: { size: 13, weight: '600' } }
           },
           y: {
             beginAtZero: true,
             grid: { color: gridColor },
-            ticks: { color: textColor, font: { size: 10 } }
+            ticks: { color: textColor, font: { size: 12 } }
           }
         }
       }
@@ -1692,10 +1698,10 @@ ${daySummaries}
 
       if (gasUrl) {
         badge.textContent = '請輸入通關密語';
-        badge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 shrink-0';
+        badge.className = 'text-sm font-semibold px-2.5 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 shrink-0';
       } else {
         badge.textContent = '未設定';
-        badge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 shrink-0';
+        badge.className = 'text-sm font-semibold px-2.5 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 shrink-0';
       }
     }
 
@@ -1715,30 +1721,30 @@ ${daySummaries}
   function renderPresetsList() {
     const listEl = document.getElementById('presetsList');
     if (!state.presets.length) {
-      listEl.innerHTML = `<p class="text-xs text-slate-400 text-center py-4">尚未建立常吃餐點，點右上角「＋ 新增」建立您的專屬基準庫。</p>`;
+      listEl.innerHTML = `<p class="text-sm text-slate-400 text-center py-4">尚未建立常吃餐點，點右上角「＋ 新增」建立專屬基準庫。</p>`;
       return;
     }
 
     listEl.innerHTML = state.presets
       .map(
         (p) => `
-        <div class="rounded-xl bg-slate-50 dark:bg-[#0E151D] border border-slate-200/70 dark:border-slate-800 px-3 py-2.5 flex items-center justify-between gap-2">
+        <div class="rounded-xl bg-slate-50 dark:bg-[#0E151D] border border-slate-200/70 dark:border-slate-800 px-3.5 py-3 flex items-center justify-between gap-2">
           <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-1.5">
-              <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold">${escapeHtml(p.category)}</span>
-              <p class="text-xs font-bold text-slate-900 dark:text-white truncate">${escapeHtml(p.name)}</p>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="text-sm px-2 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold">${escapeHtml(p.category)}</span>
+              <p class="text-base font-bold text-slate-900 dark:text-white truncate">${escapeHtml(p.name)}</p>
             </div>
-            <p class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+            <p class="text-sm text-slate-500 dark:text-slate-400 tabular-nums mt-1">
               ${formatNumber(p.calories)} kcal · 碳${formatNumber(p.carbs, 1)}g · 蛋${formatNumber(p.protein, 1)}g · 脂${formatNumber(p.fat, 1)}g
             </p>
           </div>
-          <div class="flex items-center gap-1 shrink-0">
+          <div class="flex items-center gap-1.5 shrink-0">
             <button type="button" data-log-preset="${escapeHtml(p.id)}" title="加入當日紀錄"
-              class="px-2 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-[11px] font-bold">＋記</button>
+              class="px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-bold whitespace-nowrap">＋記</button>
             <button type="button" data-edit-preset="${escapeHtml(p.id)}" aria-label="編輯"
-              class="w-7 h-7 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs flex items-center justify-center">✏️</button>
+              class="w-9 h-9 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-base flex items-center justify-center">✏️</button>
             <button type="button" data-delete-preset="${escapeHtml(p.id)}" aria-label="刪除"
-              class="w-7 h-7 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs flex items-center justify-center">🗑️</button>
+              class="w-9 h-9 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-base flex items-center justify-center">🗑️</button>
           </div>
         </div>
       `
@@ -1768,7 +1774,7 @@ ${daySummaries}
     const btn = document.getElementById('btnTestGas');
 
     if (!gasUrl || !passcode) {
-      resultEl.className = 'rounded-xl p-3 text-xs bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800';
+      resultEl.className = 'rounded-xl p-3.5 text-sm leading-relaxed bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800';
       resultEl.textContent = '請先輸入「GAS 網頁應用程式網址」與「專屬通關密語」再測試連線。';
       resultEl.classList.remove('hidden');
       return;
@@ -1794,14 +1800,14 @@ ${daySummaries}
       renderSettings();
       renderAiContextBar();
 
-      resultEl.className = 'rounded-xl p-3 text-xs bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800';
+      resultEl.className = 'rounded-xl p-3.5 text-sm leading-relaxed bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800';
       resultEl.textContent = `✅ 連線成功（${latency} ms）！已綁定試算表「${data.spreadsheetName}」（現有 ${data.mealCount} 筆紀錄），後端 Gemini (${data.model || model}) 回覆：「${data.geminiReply || '正常'}」，已自動儲存連線設定。`;
       resultEl.classList.remove('hidden');
 
       // Pull latest sheet records right after verified connection
       await pullFromSheet({ silent: true });
     } catch (err) {
-      resultEl.className = 'rounded-xl p-3 text-xs bg-rose-50 dark:bg-rose-950/50 text-rose-800 dark:text-rose-200 border border-rose-200 dark:border-rose-800';
+      resultEl.className = 'rounded-xl p-3.5 text-sm leading-relaxed bg-rose-50 dark:bg-rose-950/50 text-rose-800 dark:text-rose-200 border border-rose-200 dark:border-rose-800';
       resultEl.textContent = `❌ 連線失敗：${err.message}`;
       resultEl.classList.remove('hidden');
     } finally {
