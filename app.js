@@ -1,0 +1,2297 @@
+/* =========================================================================
+   20天穩定減脂｜智慧飲食追蹤 PWA — Main Application Logic
+   Pure Vanilla JS + localStorage Offline Cache + GAS Proxy & Google Sheets Sync
+   ========================================================================= */
+
+(function () {
+  'use strict';
+
+  // -------------------- Constants & Storage Keys --------------------
+  const STORAGE_KEYS = {
+    STATE: 'slim20_state_v1',
+    GAS_URL: 'slim20_gas_url',
+    PASSCODE: 'slim20_gas_passcode',
+    MODEL: 'slim20_gemini_model',
+    CHAT: 'slim20_chat_v1',
+    THEME: 'slim20_theme',
+    IOS_BANNER: 'slim20_ios_banner_dismissed',
+    LEGACY_API_KEY: 'slim20_gemini_key'
+  };
+
+  const CATEGORIES = [
+    { id: '早餐', label: '早餐', icon: '☀️', color: '#F59E0B' },
+    { id: '午餐', label: '午餐', icon: '🍱', color: '#10B981' },
+    { id: '晚餐', label: '晚餐', icon: '🌙', color: '#3B82F6' },
+    { id: '點心', label: '點心／加餐', icon: '🍪', color: '#A855F7' }
+  ];
+
+  const DEFAULT_MODEL = 'gemini-2.5-flash';
+  const RING_CIRCUMFERENCE = 2 * Math.PI * 58; // r=58 => ~364.4247
+
+  // -------------------- Date Helpers (Local Timezone Safe) --------------------
+  function getLocalDateStr(date = new Date()) {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  function parseLocalDate(dateStr) {
+    const [y, m, d] = dateStr.split('-').map(Number);
+    return new Date(y, m - 1, d);
+  }
+
+  function addDays(dateStr, delta) {
+    const dt = parseLocalDate(dateStr);
+    dt.setDate(dt.getDate() + delta);
+    return getLocalDateStr(dt);
+  }
+
+  function formatDisplayDate(dateStr) {
+    const today = getLocalDateStr();
+    const yesterday = addDays(today, -1);
+    const dt = parseLocalDate(dateStr);
+    const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
+    const md = `${dt.getMonth() + 1}月${dt.getDate()}日 (${weekdays[dt.getDay()]})`;
+    if (dateStr === today) return `今天 · ${md}`;
+    if (dateStr === yesterday) return `昨天 · ${md}`;
+    return md;
+  }
+
+  function formatShortDate(dateStr) {
+    const dt = parseLocalDate(dateStr);
+    return `${dt.getMonth() + 1}/${dt.getDate()}`;
+  }
+
+  function getCurrentTimeStr() {
+    const now = new Date();
+    return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  }
+
+  function generateId(prefix = 'id') {
+    return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+  }
+
+  // -------------------- Default State --------------------
+  function getDefaultPresets() {
+    return [
+      {
+        id: 'preset_soymilk',
+        name: '無糖高纖豆漿 400ml',
+        category: '早餐',
+        calories: 160,
+        carbs: 12,
+        protein: 14,
+        fat: 6,
+        hiddenFatRisk: '低風險：優質植物蛋白'
+      },
+      {
+        id: 'preset_teaegg',
+        name: '茶葉蛋 1 顆',
+        category: '早餐',
+        calories: 75,
+        carbs: 1,
+        protein: 7,
+        fat: 5,
+        hiddenFatRisk: '低風險：無額外烹調油'
+      },
+      {
+        id: 'preset_sweetpotato',
+        name: '烤地瓜 150g',
+        category: '早餐',
+        calories: 190,
+        carbs: 44,
+        protein: 2.5,
+        fat: 0.3,
+        hiddenFatRisk: '低風險：原型碳水無額外用油'
+      },
+      {
+        id: 'preset_chicken',
+        name: '舒肥嫩雞胸 1 份',
+        category: '午餐',
+        calories: 135,
+        carbs: 2,
+        protein: 26,
+        fat: 2.5,
+        hiddenFatRisk: '低風險：低油高蛋白首選'
+      }
+    ];
+  }
+
+  function getDefaultState() {
+    return {
+      profile: {
+        gender: '女',
+        age: 49,
+        height: 155,
+        weight: 56,
+        calorieLimit: 1800,
+        proteinTarget: 90,
+        startDate: getLocalDateStr()
+      },
+      meals: [],
+      presets: getDefaultPresets(),
+      lastReport: null
+    };
+  }
+
+  // -------------------- App Runtime State --------------------
+  let state = loadState();
+  let chatHistory = loadChatHistory();
+  let selectedDate = getLocalDateStr();
+  let activeTab = 'overview';
+  let analyticsRange = 7;
+  let pendingImage = null; // { base64, mimeType, previewUrl, thumbUrl, infoText }
+  let isAiLoading = false;
+  let isSyncing = false;
+  let charts = { trend: null, macro: null, category: null };
+  let toastTimer = null;
+
+  // -------------------- Persistence & GAS Config Helpers --------------------
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.STATE);
+      if (!raw) return getDefaultState();
+      const parsed = JSON.parse(raw);
+      const defaults = getDefaultState();
+      return {
+        profile: { ...defaults.profile, ...(parsed.profile || {}) },
+        meals: Array.isArray(parsed.meals) ? parsed.meals : [],
+        presets: Array.isArray(parsed.presets) ? parsed.presets : defaults.presets,
+        lastReport: parsed.lastReport || null
+      };
+    } catch (err) {
+      console.error('Failed to load state:', err);
+      return getDefaultState();
+    }
+  }
+
+  function saveState() {
+    try {
+      localStorage.setItem(STORAGE_KEYS.STATE, JSON.stringify(state));
+    } catch (err) {
+      console.error('Failed to save state:', err);
+      showToast('本機儲存空間不足，建議匯出備份後清理舊對話');
+    }
+  }
+
+  function loadChatHistory() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.CHAT);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.slice(-24) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveChatHistory() {
+    try {
+      const trimmed = chatHistory.slice(-24).map((msg) => ({
+        ...msg,
+        imageBase64: undefined
+      }));
+      localStorage.setItem(STORAGE_KEYS.CHAT, JSON.stringify(trimmed));
+    } catch (err) {
+      console.warn('Chat history save trimmed due to quota:', err);
+      try {
+        const light = chatHistory.slice(-10).map((msg) => ({
+          ...msg,
+          imageBase64: undefined,
+          imageThumb: undefined
+        }));
+        localStorage.setItem(STORAGE_KEYS.CHAT, JSON.stringify(light));
+      } catch {}
+    }
+  }
+
+  function getGasUrl() {
+    return (localStorage.getItem(STORAGE_KEYS.GAS_URL) || '').trim();
+  }
+
+  function getPasscode() {
+    return (localStorage.getItem(STORAGE_KEYS.PASSCODE) || '').trim();
+  }
+
+  function isGasConfigured() {
+    return Boolean(getGasUrl() && getPasscode());
+  }
+
+  function getGeminiModel() {
+    return localStorage.getItem(STORAGE_KEYS.MODEL) || DEFAULT_MODEL;
+  }
+
+  // -------------------- GAS Proxy Network Layer --------------------
+  function updateSyncStatusUI(statusText, icon = '☁️', spinning = false) {
+    const subtitle = document.getElementById('headerSubtitle');
+    const syncIcon = document.getElementById('headerSyncIcon');
+    if (subtitle && statusText) subtitle.textContent = statusText;
+    if (syncIcon) {
+      syncIcon.textContent = icon;
+      syncIcon.classList.toggle('animate-spin', spinning);
+    }
+  }
+
+  async function callGasPost(payload, customConfig = null) {
+    const gasUrl = (customConfig?.gasUrl ?? getGasUrl()).trim();
+    const passcode = (customConfig?.passcode ?? getPasscode()).trim();
+
+    if (!gasUrl || !passcode) {
+      throw new Error('尚未設定 GAS 網址或專屬通關密語');
+    }
+
+    // Use text/plain;charset=utf-8 to avoid browser CORS OPTIONS preflight against GAS
+    const res = await fetch(gasUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ ...payload, passcode }),
+      redirect: 'follow'
+    });
+
+    const rawText = await res.text();
+    let data;
+    try {
+      data = JSON.parse(rawText);
+    } catch {
+      throw new Error(`GAS 回應非預期格式（HTTP ${res.status}），請確認部署權限已設為「任何人」`);
+    }
+
+    if (!res.ok || !data.ok) {
+      throw new Error(data?.error || `GAS 連線失敗（HTTP ${res.status}）`);
+    }
+    return data;
+  }
+
+  async function callGasGet(action = 'records', customConfig = null) {
+    const gasUrl = (customConfig?.gasUrl ?? getGasUrl()).trim();
+    const passcode = (customConfig?.passcode ?? getPasscode()).trim();
+
+    if (!gasUrl || !passcode) {
+      throw new Error('尚未設定 GAS 網址或專屬通關密語');
+    }
+
+    const sep = gasUrl.includes('?') ? '&' : '?';
+    const url = `${gasUrl}${sep}action=${encodeURIComponent(action)}&passcode=${encodeURIComponent(passcode)}`;
+
+    const res = await fetch(url, {
+      method: 'GET',
+      redirect: 'follow'
+    });
+
+    const rawText = await res.text();
+    let data;
+    try {
+      data = JSON.parse(rawText);
+    } catch {
+      throw new Error(`GAS 回應非預期格式（HTTP ${res.status}），請確認部署權限已設為「任何人」`);
+    }
+
+    if (!res.ok || !data.ok) {
+      throw new Error(data?.error || `GAS 讀取失敗（HTTP ${res.status}）`);
+    }
+    return data;
+  }
+
+  async function callGeminiViaGas({ model, systemPrompt, contents, text, imageBase64, imageMime, temperature = 0.35 }) {
+    const data = await callGasPost({
+      action: 'analyze',
+      model: model || getGeminiModel(),
+      systemPrompt,
+      contents,
+      text,
+      imageBase64,
+      imageMime,
+      temperature
+    });
+    if (!data.text) {
+      throw new Error('AI 回傳內容為空，請稍後再試');
+    }
+    return data.text;
+  }
+
+  async function syncToSheet(syncPayload, { silent = true } = {}) {
+    if (!isGasConfigured()) {
+      updateSyncStatusUI('本機離線快取', '💾', false);
+      return false;
+    }
+
+    isSyncing = true;
+    updateSyncStatusUI('同步至試算表中…', '🔄', true);
+    try {
+      await callGasPost({
+        action: 'sync',
+        ...syncPayload
+      });
+      updateSyncStatusUI(`雲端已同步 ${getCurrentTimeStr()}`, '☁️', false);
+      if (!silent) showToast('已同步至 Google 試算表');
+      return true;
+    } catch (err) {
+      console.warn('Cloud sync failed (kept in local cache):', err);
+      updateSyncStatusUI('本機快取（待同步）', '⚠️', false);
+      if (!silent) showToast(`雲端同步失敗：${err.message}`);
+      return false;
+    } finally {
+      isSyncing = false;
+    }
+  }
+
+  async function pullFromSheet({ silent = false } = {}) {
+    if (!isGasConfigured()) {
+      updateSyncStatusUI('本機離線快取', '💾', false);
+      if (!silent) {
+        showToast('請先至「設定」填寫 GAS 網址與通關密語');
+        switchTab('settings');
+      }
+      return false;
+    }
+
+    if (isSyncing) return false;
+    isSyncing = true;
+    updateSyncStatusUI('拉取雲端紀錄中…', '🔄', true);
+
+    try {
+      const data = await callGasGet('records');
+      const defaults = getDefaultState();
+
+      if (Array.isArray(data.meals)) {
+        state.meals = data.meals.map((m) => ({
+          id: String(m.id || generateId('meal')),
+          date: String(m.date || getLocalDateStr()),
+          time: String(m.time || ''),
+          category: normalizeCategory(m.category),
+          name: String(m.name || '未命名餐點'),
+          calories: Math.max(0, Math.round(Number(m.calories) || 0)),
+          carbs: Math.max(0, Number((Number(m.carbs) || 0).toFixed(1))),
+          protein: Math.max(0, Number((Number(m.protein) || 0).toFixed(1))),
+          fat: Math.max(0, Number((Number(m.fat) || 0).toFixed(1))),
+          hiddenFatRisk: String(m.hiddenFatRisk || ''),
+          createdAt: Number(m.createdAt) || Date.now()
+        }));
+      }
+
+      if (data.profile && typeof data.profile === 'object') {
+        state.profile = { ...defaults.profile, ...data.profile };
+      }
+
+      if (Array.isArray(data.presets) && data.presets.length > 0) {
+        state.presets = data.presets;
+      }
+
+      saveState();
+      updateSyncStatusUI(`雲端已同步 ${getCurrentTimeStr()}`, '☁️', false);
+
+      // Re-render current active view
+      renderOverview();
+      renderAiContextBar();
+      if (activeTab === 'analytics') renderAnalytics();
+      if (activeTab === 'settings') renderSettings();
+
+      if (!silent) showToast(`已從試算表同步 ${state.meals.length} 筆紀錄`);
+      return true;
+    } catch (err) {
+      console.warn('Pull from sheet failed (using local cache):', err);
+      updateSyncStatusUI('離線快取模式', '💾', false);
+      if (!silent) showToast(`拉取雲端失敗：${err.message}`);
+      return false;
+    } finally {
+      isSyncing = false;
+    }
+  }
+
+  // -------------------- Safe HTML & Formatting --------------------
+  function escapeHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function renderSafeMarkdown(text) {
+    const escaped = escapeHtml(text || '').trim();
+    if (!escaped) return '';
+
+    const lines = escaped.split(/\r?\n/);
+    const htmlParts = [];
+    let inUl = false;
+    let inOl = false;
+
+    const closeLists = () => {
+      if (inUl) { htmlParts.push('</ul>'); inUl = false; }
+      if (inOl) { htmlParts.push('</ol>'); inOl = false; }
+    };
+
+    const formatInline = (line) =>
+      line
+        .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+        .replace(/`([^`]+)`/g, '<code class="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[12px]">$1</code>');
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) {
+        closeLists();
+        continue;
+      }
+
+      if (/^#{1,3}\s+/.test(line)) {
+        closeLists();
+        const heading = formatInline(line.replace(/^#{1,3}\s+/, ''));
+        htmlParts.push(`<p class="font-bold text-slate-900 dark:text-white pt-1">${heading}</p>`);
+        continue;
+      }
+
+      if (/^[-*•]\s+/.test(line)) {
+        if (inOl) { htmlParts.push('</ol>'); inOl = false; }
+        if (!inUl) { htmlParts.push('<ul>'); inUl = true; }
+        htmlParts.push(`<li>${formatInline(line.replace(/^[-*•]\s+/, ''))}</li>`);
+        continue;
+      }
+
+      if (/^\d+[.)、]\s+/.test(line)) {
+        if (inUl) { htmlParts.push('</ul>'); inUl = false; }
+        if (!inOl) { htmlParts.push('<ol>'); inOl = true; }
+        htmlParts.push(`<li>${formatInline(line.replace(/^\d+[.)、]\s+/, ''))}</li>`);
+        continue;
+      }
+
+      closeLists();
+      htmlParts.push(`<p>${formatInline(line)}</p>`);
+    }
+    closeLists();
+    return htmlParts.join('');
+  }
+
+  function formatNumber(num, decimals = 0) {
+    const n = Number(num) || 0;
+    if (decimals === 0) return Math.round(n).toLocaleString('zh-TW');
+    return Number(n.toFixed(decimals)).toLocaleString('zh-TW');
+  }
+
+  function showToast(message) {
+    const el = document.getElementById('toast');
+    if (!el) return;
+    el.textContent = message;
+    el.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      el.classList.add('hidden');
+    }, 2800);
+  }
+
+  // -------------------- Theme Management --------------------
+  function getSavedTheme() {
+    return localStorage.getItem(STORAGE_KEYS.THEME) || 'system';
+  }
+
+  function applyTheme(choice) {
+    localStorage.setItem(STORAGE_KEYS.THEME, choice);
+    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const isDark = choice === 'dark' || (choice === 'system' && prefersDark);
+
+    document.documentElement.classList.toggle('dark', isDark);
+
+    const meta = document.getElementById('themeColorMeta');
+    if (meta) meta.setAttribute('content', isDark ? '#0B1117' : '#F5F7F6');
+
+    const icon = document.getElementById('themeToggleIcon');
+    if (icon) icon.textContent = isDark ? '☀️' : '🌙';
+
+    document.querySelectorAll('.theme-choice-btn').forEach((btn) => {
+      btn.classList.toggle('active-theme', btn.dataset.themeChoice === choice);
+    });
+
+    if (activeTab === 'analytics') {
+      renderAnalytics();
+    }
+  }
+
+  function toggleQuickTheme() {
+    const isCurrentlyDark = document.documentElement.classList.contains('dark');
+    applyTheme(isCurrentlyDark ? 'light' : 'dark');
+  }
+
+  // -------------------- Data Aggregation Helpers --------------------
+  function getMealsByDate(dateStr) {
+    return state.meals
+      .filter((m) => m.date === dateStr)
+      .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  }
+
+  function getDayTotals(dateStr) {
+    const list = getMealsByDate(dateStr);
+    return list.reduce(
+      (acc, m) => {
+        acc.calories += Number(m.calories) || 0;
+        acc.carbs += Number(m.carbs) || 0;
+        acc.protein += Number(m.protein) || 0;
+        acc.fat += Number(m.fat) || 0;
+        acc.count += 1;
+        return acc;
+      },
+      { calories: 0, carbs: 0, protein: 0, fat: 0, count: 0 }
+    );
+  }
+
+  function getJourneyDayNumber() {
+    const start = parseLocalDate(state.profile.startDate || getLocalDateStr());
+    const current = parseLocalDate(selectedDate);
+    const diff = Math.floor((current - start) / 86400000) + 1;
+    if (diff < 1) return '尚未開始';
+    if (diff > 20) return `Day ${diff}（已達標 20 天）`;
+    return `Day ${diff} / 20`;
+  }
+
+  function normalizeCategory(cat) {
+    if (!cat) return '點心';
+    const str = String(cat).trim();
+    if (str.includes('早')) return '早餐';
+    if (str.includes('午')) return '午餐';
+    if (str.includes('晚')) return '晚餐';
+    return '點心';
+  }
+
+  // -------------------- Navigation & Tab Switching --------------------
+  function switchTab(tabName) {
+    activeTab = tabName;
+    document.querySelectorAll('.tab-view').forEach((sec) => {
+      sec.classList.toggle('hidden', sec.id !== `view-${tabName}`);
+    });
+    document.querySelectorAll('.nav-item').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.tab === tabName);
+    });
+
+    if (tabName === 'overview') {
+      renderOverview();
+    } else if (tabName === 'ai') {
+      renderAiContextBar();
+      renderChatMessages();
+    } else if (tabName === 'analytics') {
+      renderAnalytics();
+    } else if (tabName === 'settings') {
+      renderSettings();
+    }
+
+    if (tabName !== 'ai') {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+  }
+
+  // -------------------- Header & Overview Rendering --------------------
+  function renderHeader() {
+    const dayBadge = document.getElementById('headerDayBadge');
+    if (dayBadge) dayBadge.textContent = getJourneyDayNumber();
+  }
+
+  function renderOverview() {
+    renderHeader();
+
+    const todayStr = getLocalDateStr();
+    const limit = Math.max(1, Number(state.profile.calorieLimit) || 1800);
+    const proteinTarget = Math.max(1, Number(state.profile.proteinTarget) || 90);
+    const totals = getDayTotals(selectedDate);
+
+    // Date bar
+    document.getElementById('selectedDateLabel').textContent = formatDisplayDate(selectedDate);
+    document.getElementById('datePickerInput').value = selectedDate;
+    document.getElementById('btnJumpToday').classList.toggle('hidden', selectedDate === todayStr);
+
+    // Calorie Ring & Budget
+    const consumed = Math.round(totals.calories);
+    const remaining = limit - consumed;
+    const ratio = Math.min(consumed / limit, 1);
+    const offset = RING_CIRCUMFERENCE * (1 - ratio);
+
+    const ring = document.getElementById('calorieRingProgress');
+    ring.style.strokeDasharray = `${RING_CIRCUMFERENCE}`;
+    ring.style.strokeDashoffset = `${offset}`;
+
+    const badge = document.getElementById('calorieStatusBadge');
+    const remLabel = document.getElementById('remainingLabel');
+    const remVal = document.getElementById('remainingCalories');
+
+    if (consumed === 0) {
+      ring.setAttribute('stroke', '#10B981');
+      remLabel.textContent = '剩餘額度';
+      remVal.textContent = formatNumber(limit);
+      remVal.className = 'text-2xl font-extrabold tracking-tight tabular-nums text-slate-900 dark:text-white leading-tight mt-0.5';
+      badge.textContent = '尚未開始記錄';
+      badge.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300';
+    } else if (remaining >= limit * 0.15) {
+      ring.setAttribute('stroke', '#10B981');
+      remLabel.textContent = '剩餘額度';
+      remVal.textContent = formatNumber(remaining);
+      remVal.className = 'text-2xl font-extrabold tracking-tight tabular-nums text-emerald-600 dark:text-emerald-400 leading-tight mt-0.5';
+      badge.textContent = '穩健控制中';
+      badge.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300';
+    } else if (remaining >= 0) {
+      ring.setAttribute('stroke', '#F59E0B');
+      remLabel.textContent = '剩餘額度';
+      remVal.textContent = formatNumber(remaining);
+      remVal.className = 'text-2xl font-extrabold tracking-tight tabular-nums text-amber-600 dark:text-amber-400 leading-tight mt-0.5';
+      badge.textContent = '接近每日上限';
+      badge.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300';
+    } else {
+      ring.setAttribute('stroke', '#F43F5E');
+      remLabel.textContent = '超出額度';
+      remVal.textContent = `+${formatNumber(Math.abs(remaining))}`;
+      remVal.className = 'text-2xl font-extrabold tracking-tight tabular-nums text-rose-600 dark:text-rose-400 leading-tight mt-0.5';
+      badge.textContent = '微幅超標 · 下餐調整';
+      badge.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300';
+    }
+
+    document.getElementById('consumedCalories').textContent = formatNumber(consumed);
+    document.getElementById('calorieLimitDisplay').textContent = formatNumber(limit);
+
+    // Protein Bar
+    const proteinVal = Number(totals.protein.toFixed(1));
+    const proteinPct = Math.round((proteinVal / proteinTarget) * 100);
+    const proteinRemaining = Math.max(0, Number((proteinTarget - proteinVal).toFixed(1)));
+
+    document.getElementById('proteinConsumed').textContent = formatNumber(proteinVal, 1);
+    document.getElementById('proteinTargetDisplay').textContent = formatNumber(proteinTarget);
+    document.getElementById('proteinPct').textContent = `(${proteinPct}%)`;
+    document.getElementById('proteinProgressBar').style.width = `${Math.min(100, proteinPct)}%`;
+
+    const proteinHint = document.getElementById('proteinHint');
+    if (proteinVal >= proteinTarget) {
+      proteinHint.textContent = `🎉 太棒了！今日蛋白質已達標（${formatNumber(proteinVal, 1)}g）`;
+    } else {
+      proteinHint.textContent = `距離今日目標還差 ${formatNumber(proteinRemaining, 1)}g 蛋白質`;
+    }
+
+    // 3 Macros
+    document.getElementById('totalCarbs').textContent = formatNumber(totals.carbs, 1);
+    document.getElementById('totalProtein').textContent = formatNumber(totals.protein, 1);
+    document.getElementById('totalFat').textContent = formatNumber(totals.fat, 1);
+
+    renderQuickPresetsStrip();
+    renderMealsList();
+  }
+
+  function renderQuickPresetsStrip() {
+    const strip = document.getElementById('quickPresetsStrip');
+    const section = document.getElementById('quickPresetsSection');
+    if (!state.presets.length) {
+      section.classList.add('hidden');
+      return;
+    }
+    section.classList.remove('hidden');
+    strip.innerHTML = state.presets
+      .map(
+        (p) => `
+        <button type="button" data-quick-preset="${escapeHtml(p.id)}"
+          class="shrink-0 px-3 py-2 rounded-xl bg-white dark:bg-[#141D26] border border-slate-200/80 dark:border-slate-800 hover:border-emerald-400 active:scale-95 transition text-left shadow-xs">
+          <div class="text-xs font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1">
+            <span class="text-emerald-500">＋</span>
+            <span class="max-w-[140px] truncate">${escapeHtml(p.name)}</span>
+          </div>
+          <div class="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+            ${formatNumber(p.calories)} kcal · 蛋 ${formatNumber(p.protein, 1)}g
+          </div>
+        </button>
+      `
+      )
+      .join('');
+  }
+
+  function renderMealsList() {
+    const container = document.getElementById('mealsContainer');
+    const dayMeals = getMealsByDate(selectedDate);
+    document.getElementById('dailyMealCount').textContent = `共 ${dayMeals.length} 筆紀錄`;
+
+    container.innerHTML = CATEGORIES.map((cat) => {
+      const items = dayMeals.filter((m) => normalizeCategory(m.category) === cat.id);
+      const subCal = items.reduce((sum, m) => sum + (Number(m.calories) || 0), 0);
+
+      const itemsHtml = items.length
+        ? items
+            .map((m) => {
+              const fatNote = (m.hiddenFatRisk || '').trim();
+              const isHighFat = /高|炸|裹粉|沙拉醬|滷汁|偏油|多油/.test(fatNote);
+              return `
+                <div class="py-3 first:pt-2 last:pb-1 border-t border-slate-100 dark:border-slate-800/80 flex items-start justify-between gap-2.5">
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                      <p class="text-[13px] font-bold text-slate-900 dark:text-white leading-snug">${escapeHtml(m.name)}</p>
+                      ${m.time ? `<span class="text-[10px] text-slate-400 tabular-nums">${escapeHtml(m.time)}</span>` : ''}
+                    </div>
+                    <p class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+                      碳水 ${formatNumber(m.carbs, 1)}g · 蛋白 ${formatNumber(m.protein, 1)}g · 脂肪 ${formatNumber(m.fat, 1)}g
+                    </p>
+                    ${
+                      fatNote
+                        ? `<p class="mt-1 inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-md ${
+                            isHighFat
+                              ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                              : 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
+                          }"><span>🫧</span><span>${escapeHtml(fatNote)}</span></p>`
+                        : ''
+                    }
+                  </div>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <div class="text-right mr-1">
+                      <span class="text-sm font-extrabold tabular-nums text-slate-900 dark:text-white">${formatNumber(m.calories)}</span>
+                      <span class="block text-[10px] text-slate-400">kcal</span>
+                    </div>
+                    <button type="button" data-edit-meal="${escapeHtml(m.id)}" aria-label="編輯餐點"
+                      class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs flex items-center justify-center transition">✏️</button>
+                    <button type="button" data-delete-meal="${escapeHtml(m.id)}" aria-label="刪除餐點"
+                      class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-rose-100 dark:bg-slate-800 dark:hover:bg-rose-950/70 text-xs flex items-center justify-center transition">🗑️</button>
+                  </div>
+                </div>
+              `;
+            })
+            .join('')
+        : `<p class="pt-2 pb-1 text-xs text-slate-400 dark:text-slate-500 border-t border-slate-100 dark:border-slate-800/80">尚無紀錄</p>`;
+
+      return `
+        <div class="card px-4 py-3.5">
+          <div class="flex items-center justify-between gap-2 pb-2">
+            <div class="flex items-center gap-2">
+              <span class="text-base leading-none">${cat.icon}</span>
+              <h3 class="text-sm font-bold text-slate-900 dark:text-white">${cat.label}</h3>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-bold tabular-nums text-slate-600 dark:text-slate-300">${formatNumber(subCal)} kcal</span>
+              <button type="button" data-add-cat="${cat.id}" aria-label="新增${cat.label}"
+                class="w-7 h-7 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 text-sm font-bold flex items-center justify-center active:scale-95 transition">＋</button>
+            </div>
+          </div>
+          <div>${itemsHtml}</div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  // -------------------- Meal CRUD & Modal --------------------
+  function openModal(modalId) {
+    const el = document.getElementById(modalId);
+    if (el) el.classList.remove('hidden');
+  }
+
+  function closeModal(modalId) {
+    const el = document.getElementById(modalId);
+    if (el) el.classList.add('hidden');
+  }
+
+  function openMealModal(meal = null, defaultCat = null) {
+    const isEdit = Boolean(meal);
+    document.getElementById('mealModalTitle').textContent = isEdit ? '編輯餐點紀錄' : '手動新增餐點';
+    document.getElementById('mealFormId').value = isEdit ? meal.id : '';
+    document.getElementById('mealFormDate').value = isEdit ? meal.date : selectedDate;
+    document.getElementById('mealFormCategory').value = isEdit
+      ? normalizeCategory(meal.category)
+      : defaultCat || guessCategoryByTime();
+    document.getElementById('mealFormName').value = isEdit ? meal.name : '';
+    document.getElementById('mealFormCalories').value = isEdit ? meal.calories : '';
+    document.getElementById('mealFormProtein').value = isEdit ? meal.protein : 0;
+    document.getElementById('mealFormCarbs').value = isEdit ? meal.carbs : 0;
+    document.getElementById('mealFormFat').value = isEdit ? meal.fat : 0;
+    document.getElementById('mealFormHiddenFat').value = isEdit ? meal.hiddenFatRisk || '' : '';
+    openModal('mealModal');
+  }
+
+  function guessCategoryByTime() {
+    const h = new Date().getHours();
+    if (h >= 5 && h < 11) return '早餐';
+    if (h >= 11 && h < 15) return '午餐';
+    if (h >= 17 && h < 21) return '晚餐';
+    return '點心';
+  }
+
+  function addMealRecord(mealObj) {
+    const entry = {
+      id: generateId('meal'),
+      date: mealObj.date || selectedDate,
+      time: mealObj.time || getCurrentTimeStr(),
+      category: normalizeCategory(mealObj.category),
+      name: String(mealObj.name || '未命名餐點').trim(),
+      calories: Math.max(0, Math.round(Number(mealObj.calories) || 0)),
+      carbs: Math.max(0, Number((Number(mealObj.carbs) || 0).toFixed(1))),
+      protein: Math.max(0, Number((Number(mealObj.protein) || 0).toFixed(1))),
+      fat: Math.max(0, Number((Number(mealObj.fat) || 0).toFixed(1))),
+      hiddenFatRisk: String(mealObj.hiddenFatRisk || '').trim(),
+      createdAt: Date.now()
+    };
+    state.meals.push(entry);
+    saveState();
+    renderOverview();
+    renderAiContextBar();
+
+    // Background cloud sync to Google Sheet
+    syncToSheet({ operation: 'upsert', meal: entry }, { silent: true });
+    return entry;
+  }
+
+  function deleteMealById(id) {
+    const target = state.meals.find((m) => m.id === id);
+    if (!target) return;
+    if (!confirm(`確定要刪除「${target.name}（${target.calories} kcal）」嗎？`)) return;
+    state.meals = state.meals.filter((m) => m.id !== id);
+    saveState();
+    renderOverview();
+    renderAiContextBar();
+    showToast('已刪除該筆餐點紀錄');
+
+    syncToSheet({ operation: 'delete', mealId: id }, { silent: true });
+  }
+
+  // -------------------- Image Compression (Client-side Canvas) --------------------
+  async function compressImageFile(file) {
+    const originalKB = Math.round(file.size / 1024);
+
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('無法讀取照片檔案'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('照片格式無法解析'));
+        img.onload = () => {
+          const maxDim = 1024;
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            if (width >= height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, width, height);
+          const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.78);
+          const base64 = compressedDataUrl.split(',')[1];
+          const compressedKB = Math.max(1, Math.round((base64.length * 3) / 4 / 1024));
+
+          const thumbMax = 220;
+          let tw = width;
+          let th = height;
+          if (tw > thumbMax || th > thumbMax) {
+            if (tw >= th) {
+              th = Math.round((th * thumbMax) / tw);
+              tw = thumbMax;
+            } else {
+              tw = Math.round((tw * thumbMax) / th);
+              th = thumbMax;
+            }
+          }
+          const tCanvas = document.createElement('canvas');
+          tCanvas.width = tw;
+          tCanvas.height = th;
+          tCanvas.getContext('2d').drawImage(img, 0, 0, tw, th);
+          const thumbDataUrl = tCanvas.toDataURL('image/jpeg', 0.65);
+
+          const origLabel = originalKB >= 1024 ? `${(originalKB / 1024).toFixed(1)} MB` : `${originalKB} KB`;
+          resolve({
+            base64,
+            mimeType: 'image/jpeg',
+            previewUrl: compressedDataUrl,
+            thumbUrl: thumbDataUrl,
+            infoText: `已自動壓縮：${origLabel} → ${compressedKB} KB（${width}×${height}）`
+          });
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function handleImageSelected(file) {
+    if (!file) return;
+    try {
+      showToast('正在壓縮照片…');
+      pendingImage = await compressImageFile(file);
+      document.getElementById('imagePreviewThumb').src = pendingImage.previewUrl;
+      document.getElementById('imageCompressInfo').textContent = pendingImage.infoText;
+      document.getElementById('imagePreviewBar').classList.remove('hidden');
+      showToast('照片已就緒，可點擊傳送分析');
+    } catch (err) {
+      console.error(err);
+      showToast('照片處理失敗，請重新選取');
+    }
+  }
+
+  function clearPendingImage() {
+    pendingImage = null;
+    document.getElementById('imagePreviewBar').classList.add('hidden');
+    document.getElementById('imagePreviewThumb').src = '';
+    document.getElementById('cameraInput').value = '';
+    document.getElementById('galleryInput').value = '';
+  }
+
+  // -------------------- AI Coach System Prompt & Structured JSON Parser --------------------
+  function buildCoachSystemPrompt() {
+    const p = state.profile;
+    const totals = getDayTotals(selectedDate);
+    const remaining = Math.round((Number(p.calorieLimit) || 1800) - totals.calories);
+    const proteinLeft = Math.max(0, Number(((Number(p.proteinTarget) || 90) - totals.protein).toFixed(1)));
+    const dayMeals = getMealsByDate(selectedDate);
+
+    const eatenSummary = dayMeals.length
+      ? dayMeals.map((m) => `- [${m.category}] ${m.name}：${m.calories} kcal（碳${m.carbs}g/蛋${m.protein}g/脂${m.fat}g）`).join('\n')
+      : '（該日尚未有任何餐點紀錄）';
+
+    const presetsSummary = state.presets.length
+      ? state.presets
+          .map((f) => `- ${f.name}（預設${f.category}）：${f.calories} kcal｜碳水${f.carbs}g｜蛋白${f.protein}g｜脂肪${f.fat}g`)
+          .join('\n')
+      : '（尚未建立）';
+
+    return `你是「20天穩定減脂｜智慧飲食追蹤 App」的專屬營養與減脂防呆教練，請全程使用繁體中文（台灣慣用語）。
+
+【使用者個人基準與目標】
+- 基本資料：${p.gender} / ${p.age}歲 / ${p.height}cm / ${p.weight}kg
+- 每日熱量上限：${p.calorieLimit} kcal
+- 每日蛋白質目標：${p.proteinTarget} g
+- 當前紀錄日期：${selectedDate}
+- 該日目前已攝取：${Math.round(totals.calories)} kcal（剩餘額度：${remaining} kcal），蛋白質 ${totals.protein.toFixed(1)} g（距離目標還差 ${proteinLeft} g）
+- 該日已記錄明細：
+${eatenSummary}
+
+【使用者個人常吃餐點基準庫（如提及請優先參照）】
+${presetsSummary}
+
+【核心教練規則（務必嚴格遵守）】
+1. **防呆先問機制**：
+   - 若使用者提供的照片或文字「無法明確判斷」烹調方式（水煮／清炒／油煎／油炸）、用油量、有無淋醬／滷汁／沙拉醬，或主食／肉類份量，**請先在回覆中反問 2～3 個簡短、容易回答的問題**，等待使用者回覆後再給出最終熱量數字。
+   - ⚠️ 在反問釐清階段，**絕對不要**輸出 JSON 區塊。
+   - 若使用者提供的是「清晰的營養標示表」、已回答完你的問題、或餐點份量與做法已十分明確（如超商標準品、個人常吃餐點庫項目），請直接給予最終估算與 JSON。
+2. **隱形油脂提醒**：
+   - 針對炒菜油、炸物裹粉、沙拉醬／胡麻醬、滷汁／勾芡、堅果、魚油或保健油膠囊等，務必明確點出隱形熱量風險與務實減油技巧。
+3. **點心與額外進食原則**：
+   - 非正餐食物（手搖飲、餅乾、水果過量、堅果、宵夜、甜點等）自動歸類為「點心」。
+   - 全程保持**客觀、溫暖、零批判、不說教**的語氣，直接計算熱量，並告訴使用者「加上這份後的今日剩餘熱量額度」與「下一餐的具體微調建議」。
+4. **結構化 JSON 輸出規範**：
+   - 只有在「資訊充足、給予最終餐點估算」時，才在回覆的最尾端附上唯一一個 \`\`\`json ... \`\`\` 程式碼區塊，格式必須嚴格遵守：
+\`\`\`json
+{
+  "meals": [
+    {
+      "name": "具體餐點名稱（含簡要份量）",
+      "category": "早餐",
+      "calories": 420,
+      "carbs": 45,
+      "protein": 26,
+      "fat": 14,
+      "hiddenFatRisk": "中等：便當配菜清炒約含 1 湯匙油，建議稍微瀝油"
+    }
+  ]
+}
+\`\`\`
+   - \`category\` 只能是 \`"早餐"\`、\`"午餐"\`、\`"晚餐"\`、\`"點心"\` 四者之一。
+   - \`calories\`、\`carbs\`、\`protein\`、\`fat\` 必須為純數字（不可含單位字串）。
+   - 如果使用者只是詢問建議（例如「下一餐推薦吃什麼」），請不要輸出 JSON 區塊。`;
+  }
+
+  function extractStructuredMeals(rawText) {
+    const codeBlockRegex = /```(?:json)?\s*([\s\S]*?)```/i;
+    const match = rawText.match(codeBlockRegex);
+    let parsedMeals = [];
+    let cleanText = rawText;
+
+    if (match) {
+      try {
+        const jsonObj = JSON.parse(match[1].trim());
+        const list = Array.isArray(jsonObj)
+          ? jsonObj
+          : Array.isArray(jsonObj.meals)
+          ? jsonObj.meals
+          : jsonObj.name && jsonObj.calories !== undefined
+          ? [jsonObj]
+          : [];
+
+        parsedMeals = list
+          .filter((item) => item && item.name && !Number.isNaN(Number(item.calories)))
+          .map((item) => ({
+            uid: generateId('ai_m'),
+            name: String(item.name).trim(),
+            category: normalizeCategory(item.category),
+            calories: Math.max(0, Math.round(Number(item.calories) || 0)),
+            carbs: Math.max(0, Number((Number(item.carbs) || 0).toFixed(1))),
+            protein: Math.max(0, Number((Number(item.protein) || 0).toFixed(1))),
+            fat: Math.max(0, Number((Number(item.fat) || 0).toFixed(1))),
+            hiddenFatRisk: String(item.hiddenFatRisk || '').trim(),
+            added: false
+          }));
+
+        if (parsedMeals.length > 0) {
+          cleanText = rawText.replace(match[0], '').trim();
+        }
+      } catch (err) {
+        console.warn('Could not parse JSON block from AI response:', err);
+      }
+    }
+
+    return { cleanText, parsedMeals };
+  }
+
+  // -------------------- AI Chat UI & Logic --------------------
+  function renderAiContextBar() {
+    const configured = isGasConfigured();
+    const dot = document.getElementById('aiApiStatusDot');
+    const settingsBtn = document.getElementById('btnAiGoSettings');
+    const budgetEl = document.getElementById('aiBudgetContext');
+
+    dot.className = `w-2 h-2 rounded-full shrink-0 ${configured ? 'bg-emerald-500' : 'bg-amber-400'}`;
+    settingsBtn.classList.toggle('hidden', configured);
+
+    const totals = getDayTotals(selectedDate);
+    const remaining = Math.round((Number(state.profile.calorieLimit) || 1800) - totals.calories);
+    const remStr = remaining >= 0 ? `剩餘 ${formatNumber(remaining)} kcal` : `已超出 ${formatNumber(Math.abs(remaining))} kcal`;
+    budgetEl.textContent = `記錄日：${formatShortDate(selectedDate)} · ${remStr} · 蛋白 ${formatNumber(totals.protein, 1)}/${state.profile.proteinTarget}g`;
+  }
+
+  function renderChatMessages() {
+    const container = document.getElementById('chatMessages');
+    if (!container) return;
+
+    const welcomeHtml = `
+      <div class="chat-bubble-ai p-4 space-y-2">
+        <div class="flex items-center gap-2">
+          <span class="w-7 h-7 rounded-full bg-emerald-100 dark:bg-emerald-900/60 flex items-center justify-center text-sm">🥗</span>
+          <span class="text-xs font-bold text-emerald-700 dark:text-emerald-300">20天減脂防呆教練（雲端安全連線）</span>
+        </div>
+        <div class="text-[13px] leading-relaxed text-slate-700 dark:text-slate-200 space-y-1.5">
+          <p>嗨！直接點下方 <strong>📸 拍照記錄</strong>（拍餐點）或 <strong>🖼️ 從相簿選取</strong>（上傳營養標示），也可以直接打字告訴我你吃了什麼。</p>
+          <p class="text-xs text-slate-500 dark:text-slate-400">✨ 若烹調方式、用油量或份量不明確，我會先問 2～3 個簡短問題再算精準數字，並幫你標出隱形油脂與一鍵同步至試算表！</p>
+        </div>
+      </div>
+    `;
+
+    const historyHtml = chatHistory
+      .map((msg, msgIdx) => {
+        if (msg.role === 'user') {
+          return `
+            <div class="flex justify-end">
+              <div class="chat-bubble-user max-w-[85%] px-3.5 py-2.5 space-y-2 shadow-sm">
+                ${
+                  msg.imageThumb
+                    ? `<img src="${msg.imageThumb}" alt="上傳餐點照" class="rounded-xl max-h-44 w-auto object-cover border border-white/25" />`
+                    : ''
+                }
+                ${msg.text ? `<p class="text-[13px] leading-relaxed whitespace-pre-wrap">${escapeHtml(msg.text)}</p>` : ''}
+              </div>
+            </div>
+          `;
+        }
+
+        const mealCardsHtml =
+          Array.isArray(msg.parsedMeals) && msg.parsedMeals.length
+            ? `<div class="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+                ${msg.parsedMeals
+                  .map((m, mealIdx) => {
+                    const optionsHtml = CATEGORIES.map(
+                      (c) => `<option value="${c.id}" ${c.id === m.category ? 'selected' : ''}>${c.icon} ${c.label}</option>`
+                    ).join('');
+                    return `
+                      <div class="rounded-xl bg-slate-50 dark:bg-[#0E151D] border border-slate-200/80 dark:border-slate-700/70 p-3 space-y-2">
+                        <div class="flex items-start justify-between gap-2">
+                          <div class="min-w-0">
+                            <p class="text-[13px] font-bold text-slate-900 dark:text-white leading-snug">${escapeHtml(m.name)}</p>
+                            <div class="flex items-center gap-1.5 mt-1">
+                              <select data-ai-cat-msg="${msgIdx}" data-ai-cat-meal="${mealIdx}"
+                                class="text-[11px] font-semibold rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2 py-0.5 text-slate-700 dark:text-slate-200">
+                                ${optionsHtml}
+                              </select>
+                            </div>
+                          </div>
+                          <div class="text-right shrink-0">
+                            <span class="text-base font-extrabold tabular-nums text-emerald-600 dark:text-emerald-400">${formatNumber(m.calories)}</span>
+                            <span class="block text-[10px] text-slate-400">kcal</span>
+                          </div>
+                        </div>
+
+                        <div class="grid grid-cols-3 gap-1.5 text-center text-[11px] tabular-nums">
+                          <div class="rounded-lg bg-amber-50/80 dark:bg-amber-950/40 py-1 text-amber-800 dark:text-amber-300 font-semibold">碳水 ${formatNumber(m.carbs, 1)}g</div>
+                          <div class="rounded-lg bg-blue-50/80 dark:bg-blue-950/40 py-1 text-blue-800 dark:text-blue-300 font-semibold">蛋白 ${formatNumber(m.protein, 1)}g</div>
+                          <div class="rounded-lg bg-rose-50/80 dark:bg-rose-950/40 py-1 text-rose-800 dark:text-rose-300 font-semibold">脂肪 ${formatNumber(m.fat, 1)}g</div>
+                        </div>
+
+                        ${
+                          m.hiddenFatRisk
+                            ? `<div class="rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-900/50 px-2.5 py-1.5 text-[11px] text-amber-800 dark:text-amber-200 leading-snug">
+                                 <strong>🫧 隱形油脂提醒：</strong>${escapeHtml(m.hiddenFatRisk)}
+                               </div>`
+                            : ''
+                        }
+
+                        <div class="flex items-center gap-2 pt-0.5">
+                          <button type="button" data-add-ai-msg="${msgIdx}" data-add-ai-meal="${mealIdx}"
+                            class="flex-1 h-9 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1 active:scale-[0.98] transition ${
+                              m.added
+                                ? 'bg-slate-200 dark:bg-slate-800 text-emerald-700 dark:text-emerald-400'
+                                : 'bg-emerald-500 hover:bg-emerald-600 text-white shadow-sm shadow-emerald-500/20'
+                            }">
+                            ${m.added ? '✓ 已加入紀錄（再加一份）' : '＋ 一鍵加入今日紀錄'}
+                          </button>
+                          <button type="button" data-save-preset-msg="${msgIdx}" data-save-preset-meal="${mealIdx}" title="存入常吃餐點基準庫"
+                            class="h-9 px-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-xs font-semibold active:scale-95 transition">
+                            ⭐ 常吃
+                          </button>
+                        </div>
+                      </div>
+                    `;
+                  })
+                  .join('')}
+              </div>`
+            : '';
+
+        return `
+          <div class="flex justify-start">
+            <div class="chat-bubble-ai max-w-[92%] p-3.5">
+              <div class="text-[13px] leading-relaxed text-slate-700 dark:text-slate-200 ai-prose">
+                ${renderSafeMarkdown(msg.text)}
+              </div>
+              ${mealCardsHtml}
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    const loadingHtml = isAiLoading
+      ? `
+        <div class="flex justify-start">
+          <div class="chat-bubble-ai px-4 py-3 flex items-center gap-2">
+            <span class="typing-dot"></span>
+            <span class="typing-dot"></span>
+            <span class="typing-dot"></span>
+            <span class="text-xs text-slate-400 ml-1">透過 GAS 中轉站分析中…</span>
+          </div>
+        </div>
+      `
+      : '';
+
+    container.innerHTML = welcomeHtml + historyHtml + loadingHtml;
+    requestAnimationFrame(() => {
+      container.scrollTop = container.scrollHeight;
+    });
+  }
+
+  async function sendChatMessage(overrideText = null) {
+    if (isAiLoading) return;
+
+    if (!isGasConfigured()) {
+      showToast('請先至「設定」輸入 GAS 網址與通關密語');
+      switchTab('settings');
+      document.getElementById('inputGasUrl').focus();
+      return;
+    }
+
+    const inputEl = document.getElementById('chatInput');
+    const userText = (overrideText !== null ? overrideText : inputEl.value).trim();
+    const imgPayload = pendingImage ? { ...pendingImage } : null;
+
+    if (!userText && !imgPayload) {
+      showToast('請輸入文字或先拍一張餐點照片');
+      return;
+    }
+
+    const displayText = userText || '請幫我分析這張照片的餐點熱量、營養素與隱形油脂風險。';
+
+    chatHistory.push({
+      role: 'user',
+      text: displayText,
+      imageThumb: imgPayload ? imgPayload.thumbUrl : null,
+      imageBase64: imgPayload ? imgPayload.base64 : null,
+      imageMime: imgPayload ? imgPayload.mimeType : null,
+      ts: Date.now()
+    });
+
+    if (overrideText === null) {
+      inputEl.value = '';
+      inputEl.style.height = 'auto';
+    }
+    clearPendingImage();
+
+    isAiLoading = true;
+    document.getElementById('btnSendChat').disabled = true;
+    renderChatMessages();
+
+    try {
+      const recentTurns = chatHistory.slice(-10);
+      const contents = recentTurns.map((m, idx) => {
+        const parts = [];
+        if (m.role === 'user' && m.imageBase64 && idx >= recentTurns.length - 2) {
+          parts.push({
+            inline_data: {
+              mime_type: m.imageMime || 'image/jpeg',
+              data: m.imageBase64
+            }
+          });
+        }
+        parts.push({ text: m.rawText || m.text || '（圖片）' });
+        return {
+          role: m.role === 'model' ? 'model' : 'user',
+          parts
+        };
+      });
+
+      const rawReply = await callGeminiViaGas({
+        model: getGeminiModel(),
+        systemPrompt: buildCoachSystemPrompt(),
+        contents
+      });
+
+      const { cleanText, parsedMeals } = extractStructuredMeals(rawReply);
+
+      chatHistory.push({
+        role: 'model',
+        text: cleanText || '已為您分析完成，請確認下方餐點卡片：',
+        rawText: rawReply,
+        parsedMeals,
+        ts: Date.now()
+      });
+      saveChatHistory();
+    } catch (err) {
+      console.error('GAS Gemini proxy error:', err);
+      chatHistory.push({
+        role: 'model',
+        text: `⚠️ 雲端分析失敗：${err.message}\n\n請確認 GAS 網址、通關密語與 Google 端指令碼屬性（GEMINI_API_KEY）設定是否正確。`,
+        parsedMeals: [],
+        ts: Date.now()
+      });
+    } finally {
+      isAiLoading = false;
+      document.getElementById('btnSendChat').disabled = false;
+      renderChatMessages();
+    }
+  }
+
+  // -------------------- Analytics Dashboard (Chart.js) --------------------
+  function getAnalyticsDateWindow(days) {
+    const dates = [];
+    if (days === 20 && state.profile.startDate) {
+      const start = state.profile.startDate;
+      for (let i = 0; i < 20; i++) {
+        dates.push(addDays(start, i));
+      }
+      return dates;
+    }
+    const anchor = selectedDate;
+    for (let i = days - 1; i >= 0; i--) {
+      dates.push(addDays(anchor, -i));
+    }
+    return dates;
+  }
+
+  function renderAnalytics() {
+    const dates = getAnalyticsDateWindow(analyticsRange);
+    const limit = Number(state.profile.calorieLimit) || 1800;
+
+    document.getElementById('chartLimitBadge').textContent = `上限 ${formatNumber(limit)}`;
+
+    const dailyCalSeries = [];
+    const loggedDates = [];
+    let totalCarbs = 0;
+    let totalProtein = 0;
+    let totalFat = 0;
+    let totalCaloriesLogged = 0;
+    const catTotals = { 早餐: 0, 午餐: 0, 晚餐: 0, 點心: 0 };
+
+    for (const d of dates) {
+      const dayMeals = getMealsByDate(d);
+      if (dayMeals.length === 0) {
+        dailyCalSeries.push(null);
+      } else {
+        loggedDates.push(d);
+        let dayCal = 0;
+        for (const m of dayMeals) {
+          const cal = Number(m.calories) || 0;
+          dayCal += cal;
+          totalCaloriesLogged += cal;
+          totalCarbs += Number(m.carbs) || 0;
+          totalProtein += Number(m.protein) || 0;
+          totalFat += Number(m.fat) || 0;
+          const c = normalizeCategory(m.category);
+          catTotals[c] = (catTotals[c] || 0) + cal;
+        }
+        dailyCalSeries.push(Math.round(dayCal));
+      }
+    }
+
+    const loggedCount = loggedDates.length;
+    document.getElementById('statLoggedDays').textContent = `${loggedCount} / ${dates.length}`;
+    document.getElementById('statAvgCalories').textContent = loggedCount
+      ? formatNumber(totalCaloriesLogged / loggedCount)
+      : '--';
+    document.getElementById('statAvgProtein').textContent = loggedCount
+      ? `${formatNumber(totalProtein / loggedCount, 1)}g`
+      : '--';
+
+    const carbKcal = totalCarbs * 4;
+    const protKcal = totalProtein * 4;
+    const fatKcal = totalFat * 9;
+    const macroSumKcal = carbKcal + protKcal + fatKcal;
+
+    const pct = (val) => (macroSumKcal > 0 ? Math.round((val / macroSumKcal) * 100) : 0);
+    const avgG = (g) => (loggedCount > 0 ? formatNumber(g / loggedCount, 1) : '0');
+
+    document.getElementById('macroLegendDetails').innerHTML = `
+      <div class="space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>碳水</span>
+          <span class="tabular-nums font-bold text-slate-900 dark:text-white">${pct(carbKcal)}%</span>
+        </div>
+        <p class="text-[10px] text-slate-400 -mt-1.5 pl-4">日均 ${avgG(totalCarbs)}g</p>
+
+        <div class="flex items-center justify-between">
+          <span class="flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200"><span class="w-2.5 h-2.5 rounded-full bg-blue-500"></span>蛋白質</span>
+          <span class="tabular-nums font-bold text-slate-900 dark:text-white">${pct(protKcal)}%</span>
+        </div>
+        <p class="text-[10px] text-slate-400 -mt-1.5 pl-4">日均 ${avgG(totalProtein)}g</p>
+
+        <div class="flex items-center justify-between">
+          <span class="flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>脂肪</span>
+          <span class="tabular-nums font-bold text-slate-900 dark:text-white">${pct(fatKcal)}%</span>
+        </div>
+        <p class="text-[10px] text-slate-400 -mt-1.5 pl-4">日均 ${avgG(totalFat)}g</p>
+      </div>
+    `;
+
+    renderSavedReport();
+
+    if (typeof window.Chart === 'undefined') {
+      return;
+    }
+
+    const isDark = document.documentElement.classList.contains('dark');
+    const textColor = isDark ? '#94A3B8' : '#64748B';
+    const gridColor = isDark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.06)';
+
+    Object.values(charts).forEach((ch) => {
+      if (ch) ch.destroy();
+    });
+
+    const labels = dates.map(formatShortDate);
+    const barColors = dailyCalSeries.map((val) => {
+      if (val === null) return 'transparent';
+      if (val > limit * 1.05) return '#F43F5E';
+      if (val > limit * 0.92) return '#F59E0B';
+      return '#10B981';
+    });
+
+    charts.trend = new Chart(document.getElementById('calorieTrendChart'), {
+      type: 'bar',
+      data: {
+        labels,
+        datasets: [
+          {
+            type: 'bar',
+            label: '當日熱量 (kcal)',
+            data: dailyCalSeries,
+            backgroundColor: barColors,
+            borderRadius: 6,
+            maxBarThickness: 26,
+            order: 2
+          },
+          {
+            type: 'line',
+            label: `每日上限 (${limit} kcal)`,
+            data: dates.map(() => limit),
+            borderColor: '#F43F5E',
+            borderWidth: 2,
+            borderDash: [6, 4],
+            pointRadius: 0,
+            fill: false,
+            order: 1
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: {
+            display: true,
+            position: 'bottom',
+            labels: { color: textColor, boxWidth: 12, font: { size: 11 } }
+          },
+          tooltip: {
+            callbacks: {
+              label: (ctx) => {
+                if (ctx.datasetIndex === 0) {
+                  return ctx.raw === null ? '當日：未紀錄' : `攝取：${formatNumber(ctx.raw)} kcal`;
+                }
+                return `上限：${formatNumber(ctx.raw)} kcal`;
+              }
+            }
+          }
+        },
+        scales: {
+          x: {
+            grid: { display: false },
+            ticks: { color: textColor, font: { size: 10 }, maxRotation: 0, autoSkip: true }
+          },
+          y: {
+            beginAtZero: true,
+            suggestedMax: Math.round(limit * 1.2),
+            grid: { color: gridColor },
+            ticks: { color: textColor, font: { size: 10 } }
+          }
+        }
+      }
+    });
+
+    const hasMacros = macroSumKcal > 0;
+    charts.macro = new Chart(document.getElementById('macroPieChart'), {
+      type: 'doughnut',
+      data: {
+        labels: hasMacros ? ['碳水', '蛋白質', '脂肪'] : ['尚無紀錄'],
+        datasets: [
+          {
+            data: hasMacros ? [Math.round(carbKcal), Math.round(protKcal), Math.round(fatKcal)] : [1],
+            backgroundColor: hasMacros
+              ? ['#FBBF24', '#3B82F6', '#F43F5E']
+              : [isDark ? '#1E293B' : '#E2E8F0'],
+            borderWidth: 0,
+            hoverOffset: 4
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        cutout: '64%',
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            enabled: hasMacros,
+            callbacks: {
+              label: (ctx) => `${ctx.label}：${formatNumber(ctx.raw)} kcal (${pct(ctx.raw)}%)`
+            }
+          }
+        }
+      }
+    });
+
+    const divisor = Math.max(1, loggedCount);
+    const catData = CATEGORIES.map((c) => Math.round((catTotals[c.id] || 0) / divisor));
+
+    charts.category = new Chart(document.getElementById('categoryChart'), {
+      type: 'bar',
+      data: {
+        labels: CATEGORIES.map((c) => c.label),
+        datasets: [
+          {
+            label: loggedCount > 1 ? '有紀錄日均熱量 (kcal)' : '熱量 (kcal)',
+            data: catData,
+            backgroundColor: CATEGORIES.map((c) => c.color),
+            borderRadius: 8,
+            maxBarThickness: 42
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label: (ctx) => `${loggedCount > 1 ? '日均' : '總計'}：${formatNumber(ctx.raw)} kcal`
+            }
+          }
+        },
+        scales: {
+          x: {
+            grid: { display: false },
+            ticks: { color: textColor, font: { size: 11, weight: '600' } }
+          },
+          y: {
+            beginAtZero: true,
+            grid: { color: gridColor },
+            ticks: { color: textColor, font: { size: 10 } }
+          }
+        }
+      }
+    });
+  }
+
+  // -------------------- AI Daily Settlement & Weekly Report --------------------
+  function renderSavedReport() {
+    const box = document.getElementById('aiReportContainer');
+    if (!state.lastReport) {
+      box.classList.add('hidden');
+      return;
+    }
+    box.classList.remove('hidden');
+    document.getElementById('aiReportTitle').textContent = state.lastReport.title;
+    document.getElementById('aiReportTime').textContent = state.lastReport.time;
+    document.getElementById('aiReportContent').innerHTML = renderSafeMarkdown(state.lastReport.content);
+  }
+
+  async function generateAiReport(type) {
+    if (!isGasConfigured()) {
+      showToast('請先至「設定」輸入 GAS 網址與通關密語');
+      switchTab('settings');
+      return;
+    }
+
+    const btn = type === 'daily' ? document.getElementById('btnDailyReport') : document.getElementById('btnWeeklyReport');
+    const originalHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<span>⏳</span><span>分析產出中…</span>';
+
+    try {
+      const p = state.profile;
+      let promptText = '';
+      let reportTitle = '';
+
+      if (type === 'daily') {
+        const dayMeals = getMealsByDate(selectedDate);
+        const totals = getDayTotals(selectedDate);
+        reportTitle = `📊 每日結算（${selectedDate}）`;
+
+        const detailLines = dayMeals.length
+          ? dayMeals
+              .map(
+                (m) =>
+                  `- [${m.category}] ${m.name}：${m.calories} kcal（碳${m.carbs}g / 蛋${m.protein}g / 脂${m.fat}g）${
+                    m.hiddenFatRisk ? `｜油脂備註：${m.hiddenFatRisk}` : ''
+                  }`
+              )
+              .join('\n')
+          : '【今日完全無紀錄】';
+
+        promptText = `請幫使用者做「每日飲食結算」，保持客觀、溫和、零批判語氣，繁體中文條列精簡好讀。
+
+【個人基準】${p.gender} / ${p.age}歲 / ${p.height}cm / ${p.weight}kg｜每日上限 ${p.calorieLimit} kcal｜蛋白質目標 ${p.proteinTarget}g
+【結算日期】${selectedDate}
+【當日紀錄狀態】${dayMeals.length ? `已紀錄 ${dayMeals.length} 筆，總熱量 ${Math.round(totals.calories)} kcal（與上限差距 ${Math.round(p.calorieLimit - totals.calories)} kcal），碳水 ${totals.carbs.toFixed(1)}g、蛋白質 ${totals.protein.toFixed(1)}g、脂肪 ${totals.fat.toFixed(1)}g` : '【未紀錄】（請明確說明當日未紀錄，不可自行補齊任何數值）'}
+【逐餐明細】
+${detailLines}
+
+請輸出：
+1. **今日總評**（熱量達標度、蛋白質達成度、三大營養素與點心佔比觀察）
+2. **隱形油脂檢視**（指出本日需留意的油脂來源）
+3. **明日 3 個微調建議**（具體、容易做到的小行動）`;
+      } else {
+        const dates = getAnalyticsDateWindow(7);
+        reportTitle = `📅 每週報表（${formatShortDate(dates[0])} ～ ${formatShortDate(dates[dates.length - 1])}）`;
+
+        let loggedDays = 0;
+        let sumCal = 0;
+        let sumProt = 0;
+        let sumSnackCal = 0;
+
+        const daySummaries = dates
+          .map((d) => {
+            const list = getMealsByDate(d);
+            if (!list.length) {
+              return `- ${d}：【未紀錄】`;
+            }
+            loggedDays += 1;
+            const t = getDayTotals(d);
+            const snackCal = list
+              .filter((m) => normalizeCategory(m.category) === '點心')
+              .reduce((s, m) => s + (Number(m.calories) || 0), 0);
+            sumCal += t.calories;
+            sumProt += t.protein;
+            sumSnackCal += snackCal;
+            return `- ${d}：${Math.round(t.calories)} kcal｜碳${t.carbs.toFixed(0)}g / 蛋${t.protein.toFixed(0)}g / 脂${t.fat.toFixed(0)}g｜點心 ${Math.round(snackCal)} kcal（共${list.length}筆）`;
+          })
+          .join('\n');
+
+        promptText = `請幫使用者做「每週減脂飲食報表」，保持客觀、鼓勵、零批判語氣，繁體中文輸出。
+
+⚠️ 嚴格原則：下方標示為【未紀錄】的日期，請務必在報表中明確標示「未紀錄」，**絕對不可自行補齊、猜測或將未紀錄日當作 0 kcal 計入平均**！
+
+【個人基準】${p.gender} / ${p.age}歲 / ${p.height}cm / ${p.weight}kg｜每日上限 ${p.calorieLimit} kcal｜蛋白質目標 ${p.proteinTarget}g
+【7日彙整】實際有紀錄天數：${loggedDays} / 7 天${
+          loggedDays > 0
+            ? `｜有紀錄日均熱量：${Math.round(sumCal / loggedDays)} kcal｜有紀錄日均蛋白質：${(sumProt / loggedDays).toFixed(1)}g｜點心日均：${Math.round(sumSnackCal / loggedDays)} kcal`
+            : '（本週尚未有任何紀錄）'
+        }
+【每日明細】
+${daySummaries}
+
+請輸出：
+1. **本週紀錄與達標概況**（點出有紀錄天數與未紀錄天數）
+2. **熱量、蛋白質與點心／隱形油脂趨勢分析**
+3. **下週 3 個微調建議**（每點簡短明確、低門檻可立即執行）`;
+      }
+
+      const content = await callGeminiViaGas({
+        model: getGeminiModel(),
+        systemPrompt: '你是專業、客觀、零批判的減脂營養教練。絕不捏造或補齊未紀錄日期的數據。',
+        contents: [{ role: 'user', parts: [{ text: promptText }] }],
+        temperature: 0.35
+      });
+
+      state.lastReport = {
+        type,
+        title: reportTitle,
+        time: `${formatShortDate(getLocalDateStr())} ${getCurrentTimeStr()}`,
+        content
+      };
+      saveState();
+      renderSavedReport();
+      showToast(`${type === 'daily' ? '每日結算' : '每週報表'}已產出`);
+    } catch (err) {
+      console.error(err);
+      showToast(`產出報表失敗：${err.message}`);
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = originalHtml;
+    }
+  }
+
+  // -------------------- Settings & Preset Library --------------------
+  function renderSettings() {
+    const gasUrl = getGasUrl();
+    const passcode = getPasscode();
+    document.getElementById('inputGasUrl').value = gasUrl;
+    document.getElementById('inputPasscode').value = passcode;
+    document.getElementById('selectGeminiModel').value = getGeminiModel();
+
+    const badge = document.getElementById('settingsGasBadge');
+    if (gasUrl && passcode) {
+      badge.textContent = '已設定雲端連線';
+      badge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 shrink-0';
+    } else {
+      badge.textContent = '未設定';
+      badge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 shrink-0';
+    }
+
+    const p = state.profile;
+    document.getElementById('profileGender').value = p.gender || '女';
+    document.getElementById('profileAge').value = p.age ?? 49;
+    document.getElementById('profileHeight').value = p.height ?? 155;
+    document.getElementById('profileWeight').value = p.weight ?? 56;
+    document.getElementById('profileCalorieLimit').value = p.calorieLimit ?? 1800;
+    document.getElementById('profileProteinTarget').value = p.proteinTarget ?? 90;
+    document.getElementById('profileStartDate').value = p.startDate || getLocalDateStr();
+
+    applyTheme(getSavedTheme());
+    renderPresetsList();
+  }
+
+  function renderPresetsList() {
+    const listEl = document.getElementById('presetsList');
+    if (!state.presets.length) {
+      listEl.innerHTML = `<p class="text-xs text-slate-400 text-center py-4">尚未建立常吃餐點，點右上角「＋ 新增」建立您的專屬基準庫。</p>`;
+      return;
+    }
+
+    listEl.innerHTML = state.presets
+      .map(
+        (p) => `
+        <div class="rounded-xl bg-slate-50 dark:bg-[#0E151D] border border-slate-200/70 dark:border-slate-800 px-3 py-2.5 flex items-center justify-between gap-2">
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5">
+              <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold">${escapeHtml(p.category)}</span>
+              <p class="text-xs font-bold text-slate-900 dark:text-white truncate">${escapeHtml(p.name)}</p>
+            </div>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+              ${formatNumber(p.calories)} kcal · 碳${formatNumber(p.carbs, 1)}g · 蛋${formatNumber(p.protein, 1)}g · 脂${formatNumber(p.fat, 1)}g
+            </p>
+          </div>
+          <div class="flex items-center gap-1 shrink-0">
+            <button type="button" data-log-preset="${escapeHtml(p.id)}" title="加入當日紀錄"
+              class="px-2 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-[11px] font-bold">＋記</button>
+            <button type="button" data-edit-preset="${escapeHtml(p.id)}" aria-label="編輯"
+              class="w-7 h-7 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs flex items-center justify-center">✏️</button>
+            <button type="button" data-delete-preset="${escapeHtml(p.id)}" aria-label="刪除"
+              class="w-7 h-7 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs flex items-center justify-center">🗑️</button>
+          </div>
+        </div>
+      `
+      )
+      .join('');
+  }
+
+  function openPresetModal(preset = null) {
+    const isEdit = Boolean(preset);
+    document.getElementById('presetModalTitle').textContent = isEdit ? '編輯常吃餐點' : '新增常吃餐點';
+    document.getElementById('presetFormId').value = isEdit ? preset.id : '';
+    document.getElementById('presetFormName').value = isEdit ? preset.name : '';
+    document.getElementById('presetFormCategory').value = isEdit ? normalizeCategory(preset.category) : '早餐';
+    document.getElementById('presetFormCalories').value = isEdit ? preset.calories : '';
+    document.getElementById('presetFormProtein').value = isEdit ? preset.protein : 0;
+    document.getElementById('presetFormCarbs').value = isEdit ? preset.carbs : 0;
+    document.getElementById('presetFormFat').value = isEdit ? preset.fat : 0;
+    document.getElementById('presetFormHiddenFat').value = isEdit ? preset.hiddenFatRisk || '' : '';
+    openModal('presetModal');
+  }
+
+  async function testGasConnection() {
+    const gasUrl = document.getElementById('inputGasUrl').value.trim();
+    const passcode = document.getElementById('inputPasscode').value.trim();
+    const model = document.getElementById('selectGeminiModel').value;
+    const resultEl = document.getElementById('gasTestResult');
+    const btn = document.getElementById('btnTestGas');
+
+    if (!gasUrl || !passcode) {
+      resultEl.className = 'rounded-xl p-3 text-xs bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800';
+      resultEl.textContent = '請先輸入「GAS 網頁應用程式網址」與「專屬通關密語」再測試連線。';
+      resultEl.classList.remove('hidden');
+      return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = '連線測試中…';
+    resultEl.classList.add('hidden');
+
+    const startMs = performance.now();
+    try {
+      const data = await callGasPost(
+        { action: 'ping', testGemini: true, model },
+        { gasUrl, passcode }
+      );
+      const latency = Math.round(performance.now() - startMs);
+
+      localStorage.setItem(STORAGE_KEYS.GAS_URL, gasUrl);
+      localStorage.setItem(STORAGE_KEYS.PASSCODE, passcode);
+      localStorage.setItem(STORAGE_KEYS.MODEL, model);
+      renderSettings();
+      renderAiContextBar();
+
+      resultEl.className = 'rounded-xl p-3 text-xs bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800';
+      resultEl.textContent = `✅ 連線成功（${latency} ms）！已綁定試算表「${data.spreadsheetName}」（現有 ${data.mealCount} 筆紀錄），後端 Gemini (${data.model || model}) 回覆：「${data.geminiReply || '正常'}」，已自動儲存連線設定。`;
+      resultEl.classList.remove('hidden');
+
+      // Pull latest sheet records right after verified connection
+      await pullFromSheet({ silent: true });
+    } catch (err) {
+      resultEl.className = 'rounded-xl p-3 text-xs bg-rose-50 dark:bg-rose-950/50 text-rose-800 dark:text-rose-200 border border-rose-200 dark:border-rose-800';
+      resultEl.textContent = `❌ 連線失敗：${err.message}`;
+      resultEl.classList.remove('hidden');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '🔌 測試連線';
+    }
+  }
+
+  // -------------------- Export / Import JSON Backup --------------------
+  function exportBackupJson() {
+    const payload = {
+      app: '20天穩定減脂｜智慧飲食追蹤',
+      version: 2,
+      exportedAt: new Date().toISOString(),
+      note: '不含 GAS 網址、通關密語與任何 API Key 以確保安全',
+      data: state
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `slim20-backup-${getLocalDateStr()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast('已匯出 JSON 備份檔');
+  }
+
+  function importBackupJson(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const parsed = JSON.parse(reader.result);
+        const importedData = parsed.data || parsed;
+        if (!importedData || !Array.isArray(importedData.meals)) {
+          throw new Error('JSON 格式不符，找不到飲食紀錄資料');
+        }
+        if (!confirm(`偵測到 ${importedData.meals.length} 筆飲食紀錄，確定要覆蓋目前資料（並同步至試算表）嗎？`)) {
+          return;
+        }
+        const defaults = getDefaultState();
+        state = {
+          profile: { ...defaults.profile, ...(importedData.profile || {}) },
+          meals: importedData.meals,
+          presets: Array.isArray(importedData.presets) ? importedData.presets : defaults.presets,
+          lastReport: importedData.lastReport || null
+        };
+        saveState();
+        renderOverview();
+        renderSettings();
+        showToast(`已匯入 ${state.meals.length} 筆飲食紀錄`);
+
+        await syncToSheet(
+          {
+            operation: 'replace_all',
+            meals: state.meals,
+            profile: state.profile,
+            presets: state.presets
+          },
+          { silent: true }
+        );
+      } catch (err) {
+        alert(`匯入失敗：${err.message}`);
+      } finally {
+        document.getElementById('importJsonInput').value = '';
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  // -------------------- iOS Standalone Detection & Service Worker --------------------
+  function checkIosInstallTip() {
+    const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+    const dismissed = localStorage.getItem(STORAGE_KEYS.IOS_BANNER) === '1';
+    if (isIos && !isStandalone && !dismissed) {
+      document.getElementById('iosInstallBanner').classList.remove('hidden');
+    }
+  }
+
+  function registerServiceWorker() {
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch((err) => {
+          console.warn('SW registration skipped:', err);
+        });
+      });
+    }
+  }
+
+  // -------------------- Event Bindings --------------------
+  function bindEvents() {
+    // Bottom navigation
+    document.querySelectorAll('.nav-item').forEach((btn) => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    // Header actions
+    document.getElementById('btnHeaderSync').addEventListener('click', () => pullFromSheet({ silent: false }));
+    document.getElementById('btnThemeToggle').addEventListener('click', toggleQuickTheme);
+    document.getElementById('btnQuickCamera').addEventListener('click', () => {
+      switchTab('ai');
+      document.getElementById('cameraInput').click();
+    });
+
+    // iOS tip dismiss
+    document.getElementById('btnDismissIosBanner').addEventListener('click', () => {
+      localStorage.setItem(STORAGE_KEYS.IOS_BANNER, '1');
+      document.getElementById('iosInstallBanner').classList.add('hidden');
+    });
+
+    // Date navigation
+    document.getElementById('btnPrevDate').addEventListener('click', () => {
+      selectedDate = addDays(selectedDate, -1);
+      renderOverview();
+    });
+    document.getElementById('btnNextDate').addEventListener('click', () => {
+      selectedDate = addDays(selectedDate, 1);
+      renderOverview();
+    });
+    document.getElementById('btnJumpToday').addEventListener('click', () => {
+      selectedDate = getLocalDateStr();
+      renderOverview();
+    });
+    document.getElementById('datePickerInput').addEventListener('change', (e) => {
+      if (e.target.value) {
+        selectedDate = e.target.value;
+        renderOverview();
+      }
+    });
+
+    // Overview buttons
+    document.getElementById('btnOverviewAiLog').addEventListener('click', () => switchTab('ai'));
+    document.getElementById('btnManualAddMeal').addEventListener('click', () => openMealModal(null));
+    document.getElementById('btnGoManagePresets').addEventListener('click', () => switchTab('settings'));
+
+    // Quick preset strip delegation
+    document.getElementById('quickPresetsStrip').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-quick-preset]');
+      if (!btn) return;
+      const preset = state.presets.find((p) => p.id === btn.dataset.quickPreset);
+      if (!preset) return;
+      addMealRecord({
+        date: selectedDate,
+        category: preset.category,
+        name: preset.name,
+        calories: preset.calories,
+        carbs: preset.carbs,
+        protein: preset.protein,
+        fat: preset.fat,
+        hiddenFatRisk: preset.hiddenFatRisk
+      });
+      showToast(`已記錄「${preset.name}」`);
+    });
+
+    // Meals container delegation
+    document.getElementById('mealsContainer').addEventListener('click', (e) => {
+      const addBtn = e.target.closest('[data-add-cat]');
+      if (addBtn) {
+        openMealModal(null, addBtn.dataset.addCat);
+        return;
+      }
+      const editBtn = e.target.closest('[data-edit-meal]');
+      if (editBtn) {
+        const meal = state.meals.find((m) => m.id === editBtn.dataset.editMeal);
+        if (meal) openMealModal(meal);
+        return;
+      }
+      const delBtn = e.target.closest('[data-delete-meal]');
+      if (delBtn) {
+        deleteMealById(delBtn.dataset.deleteMeal);
+      }
+    });
+
+    // Meal modal form submit
+    document.getElementById('mealForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const id = document.getElementById('mealFormId').value;
+      const payload = {
+        date: document.getElementById('mealFormDate').value || selectedDate,
+        category: document.getElementById('mealFormCategory').value,
+        name: document.getElementById('mealFormName').value.trim(),
+        calories: Math.max(0, Math.round(Number(document.getElementById('mealFormCalories').value) || 0)),
+        protein: Math.max(0, Number(document.getElementById('mealFormProtein').value) || 0),
+        carbs: Math.max(0, Number(document.getElementById('mealFormCarbs').value) || 0),
+        fat: Math.max(0, Number(document.getElementById('mealFormFat').value) || 0),
+        hiddenFatRisk: document.getElementById('mealFormHiddenFat').value.trim()
+      };
+
+      if (id) {
+        const idx = state.meals.findIndex((m) => m.id === id);
+        if (idx !== -1) {
+          state.meals[idx] = { ...state.meals[idx], ...payload };
+          saveState();
+          selectedDate = payload.date;
+          renderOverview();
+          showToast('已更新餐點紀錄');
+          syncToSheet({ operation: 'upsert', meal: state.meals[idx] }, { silent: true });
+        }
+      } else {
+        selectedDate = payload.date;
+        addMealRecord(payload);
+        showToast('已新增餐點紀錄');
+      }
+      closeModal('mealModal');
+    });
+
+    // Close modals
+    document.querySelectorAll('[data-close-modal]').forEach((btn) => {
+      btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
+    });
+    document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
+      backdrop.addEventListener('click', (e) => {
+        if (e.target === backdrop) backdrop.classList.add('hidden');
+      });
+    });
+
+    // AI Tab: Camera & Gallery Upload
+    document.getElementById('btnTakePhoto').addEventListener('click', () => {
+      document.getElementById('cameraInput').click();
+    });
+    document.getElementById('btnPickGallery').addEventListener('click', () => {
+      document.getElementById('galleryInput').click();
+    });
+    document.getElementById('cameraInput').addEventListener('change', (e) => {
+      handleImageSelected(e.target.files?.[0]);
+    });
+    document.getElementById('galleryInput').addEventListener('change', (e) => {
+      handleImageSelected(e.target.files?.[0]);
+    });
+    document.getElementById('btnRemoveImage').addEventListener('click', clearPendingImage);
+
+    // AI Tab: Send & textarea auto-grow
+    const chatInput = document.getElementById('chatInput');
+    chatInput.addEventListener('input', () => {
+      chatInput.style.height = 'auto';
+      chatInput.style.height = `${Math.min(chatInput.scrollHeight, 112)}px`;
+    });
+    chatInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        sendChatMessage();
+      }
+    });
+    document.getElementById('btnSendChat').addEventListener('click', () => sendChatMessage());
+    document.getElementById('btnAiGoSettings').addEventListener('click', () => switchTab('settings'));
+    document.getElementById('btnClearChat').addEventListener('click', () => {
+      if (chatHistory.length && !confirm('確定要清除目前對話紀錄，開始新對話嗎？')) return;
+      chatHistory = [];
+      saveChatHistory();
+      renderChatMessages();
+      showToast('已開啟新對話');
+    });
+
+    // AI Quick chips
+    document.getElementById('aiQuickChips').addEventListener('click', (e) => {
+      const chip = e.target.closest('.ai-chip');
+      if (!chip) return;
+      const prompt = chip.dataset.prompt;
+      if (pendingImage) {
+        sendChatMessage(prompt);
+      } else {
+        chatInput.value = prompt;
+        chatInput.focus();
+      }
+    });
+
+    // AI Chat Messages Delegation
+    document.getElementById('chatMessages').addEventListener('change', (e) => {
+      const sel = e.target.closest('[data-ai-cat-msg]');
+      if (!sel) return;
+      const msgIdx = Number(sel.dataset.aiCatMsg);
+      const mealIdx = Number(sel.dataset.aiCatMeal);
+      if (chatHistory[msgIdx]?.parsedMeals?.[mealIdx]) {
+        chatHistory[msgIdx].parsedMeals[mealIdx].category = sel.value;
+        saveChatHistory();
+      }
+    });
+
+    document.getElementById('chatMessages').addEventListener('click', (e) => {
+      const addBtn = e.target.closest('[data-add-ai-msg]');
+      if (addBtn) {
+        const msgIdx = Number(addBtn.dataset.addAiMsg);
+        const mealIdx = Number(addBtn.dataset.addAiMeal);
+        const meal = chatHistory[msgIdx]?.parsedMeals?.[mealIdx];
+        if (!meal) return;
+
+        addMealRecord({
+          date: selectedDate,
+          category: meal.category,
+          name: meal.name,
+          calories: meal.calories,
+          carbs: meal.carbs,
+          protein: meal.protein,
+          fat: meal.fat,
+          hiddenFatRisk: meal.hiddenFatRisk
+        });
+        meal.added = true;
+        saveChatHistory();
+        renderChatMessages();
+        showToast(`已加入 ${formatShortDate(selectedDate)}「${meal.name}」`);
+        return;
+      }
+
+      const presetBtn = e.target.closest('[data-save-preset-msg]');
+      if (presetBtn) {
+        const msgIdx = Number(presetBtn.dataset.savePresetMsg);
+        const mealIdx = Number(presetBtn.dataset.savePresetMeal);
+        const meal = chatHistory[msgIdx]?.parsedMeals?.[mealIdx];
+        if (!meal) return;
+
+        state.presets.unshift({
+          id: generateId('preset'),
+          name: meal.name,
+          category: meal.category,
+          calories: meal.calories,
+          carbs: meal.carbs,
+          protein: meal.protein,
+          fat: meal.fat,
+          hiddenFatRisk: meal.hiddenFatRisk
+        });
+        saveState();
+        syncToSheet({ operation: 'config_only', presets: state.presets }, { silent: true });
+        showToast(`已存入常吃餐點庫：「${meal.name}」`);
+      }
+    });
+
+    // Analytics Tab
+    document.querySelectorAll('.range-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        analyticsRange = Number(btn.dataset.range) || 7;
+        document.querySelectorAll('.range-btn').forEach((b) => {
+          b.classList.toggle('active-range', b === btn);
+        });
+        renderAnalytics();
+      });
+    });
+    document.getElementById('btnDailyReport').addEventListener('click', () => generateAiReport('daily'));
+    document.getElementById('btnWeeklyReport').addEventListener('click', () => generateAiReport('weekly'));
+    document.getElementById('btnCopyReport').addEventListener('click', async () => {
+      if (!state.lastReport?.content) return;
+      try {
+        await navigator.clipboard.writeText(`${state.lastReport.title}\n\n${state.lastReport.content}`);
+        showToast('已複製報表內容');
+      } catch {
+        showToast('瀏覽器不支援自動複製，請手動選取');
+      }
+    });
+
+    // Settings: GAS Proxy & Cloud Sync
+    document.getElementById('btnTogglePasscode').addEventListener('click', () => {
+      const inp = document.getElementById('inputPasscode');
+      inp.type = inp.type === 'password' ? 'text' : 'password';
+    });
+    document.getElementById('btnSaveGas').addEventListener('click', async () => {
+      const gasUrl = document.getElementById('inputGasUrl').value.trim();
+      const passcode = document.getElementById('inputPasscode').value.trim();
+      const model = document.getElementById('selectGeminiModel').value;
+
+      if (gasUrl) localStorage.setItem(STORAGE_KEYS.GAS_URL, gasUrl);
+      else localStorage.removeItem(STORAGE_KEYS.GAS_URL);
+
+      if (passcode) localStorage.setItem(STORAGE_KEYS.PASSCODE, passcode);
+      else localStorage.removeItem(STORAGE_KEYS.PASSCODE);
+
+      localStorage.setItem(STORAGE_KEYS.MODEL, model);
+      renderSettings();
+      renderAiContextBar();
+      showToast('已儲存雲端中轉站設定');
+
+      if (gasUrl && passcode) {
+        await pullFromSheet({ silent: false });
+      } else {
+        updateSyncStatusUI('本機離線快取', '💾', false);
+      }
+    });
+    document.getElementById('btnTestGas').addEventListener('click', testGasConnection);
+    document.getElementById('btnPullCloud').addEventListener('click', () => pullFromSheet({ silent: false }));
+    document.getElementById('btnPushCloud').addEventListener('click', async () => {
+      if (!isGasConfigured()) {
+        showToast('請先設定 GAS 網址與通關密語');
+        return;
+      }
+      if (!confirm(`確定要以目前本機的 ${state.meals.length} 筆紀錄覆寫 Google 試算表嗎？`)) return;
+      await syncToSheet(
+        {
+          operation: 'replace_all',
+          meals: state.meals,
+          profile: state.profile,
+          presets: state.presets
+        },
+        { silent: false }
+      );
+    });
+
+    // Settings: Profile
+    document.getElementById('btnSaveProfile').addEventListener('click', () => {
+      state.profile = {
+        gender: document.getElementById('profileGender').value,
+        age: Math.max(10, Number(document.getElementById('profileAge').value) || 49),
+        height: Math.max(100, Number(document.getElementById('profileHeight').value) || 155),
+        weight: Math.max(30, Number(document.getElementById('profileWeight').value) || 56),
+        calorieLimit: Math.max(800, Math.round(Number(document.getElementById('profileCalorieLimit').value) || 1800)),
+        proteinTarget: Math.max(30, Math.round(Number(document.getElementById('profileProteinTarget').value) || 90)),
+        startDate: document.getElementById('profileStartDate').value || getLocalDateStr()
+      };
+      saveState();
+      renderOverview();
+      renderAiContextBar();
+      syncToSheet({ operation: 'config_only', profile: state.profile }, { silent: true });
+      showToast('已更新個人基準與每日目標');
+    });
+
+    // Settings: Presets
+    document.getElementById('btnAddPreset').addEventListener('click', () => openPresetModal(null));
+    document.getElementById('presetsList').addEventListener('click', (e) => {
+      const logBtn = e.target.closest('[data-log-preset]');
+      if (logBtn) {
+        const preset = state.presets.find((p) => p.id === logBtn.dataset.logPreset);
+        if (!preset) return;
+        addMealRecord({
+          date: selectedDate,
+          category: preset.category,
+          name: preset.name,
+          calories: preset.calories,
+          carbs: preset.carbs,
+          protein: preset.protein,
+          fat: preset.fat,
+          hiddenFatRisk: preset.hiddenFatRisk
+        });
+        showToast(`已加入 ${formatShortDate(selectedDate)}「${preset.name}」`);
+        return;
+      }
+      const editBtn = e.target.closest('[data-edit-preset]');
+      if (editBtn) {
+        const preset = state.presets.find((p) => p.id === editBtn.dataset.editPreset);
+        if (preset) openPresetModal(preset);
+        return;
+      }
+      const delBtn = e.target.closest('[data-delete-preset]');
+      if (delBtn) {
+        const preset = state.presets.find((p) => p.id === delBtn.dataset.deletePreset);
+        if (!preset) return;
+        if (!confirm(`確定要從基準庫刪除「${preset.name}」嗎？`)) return;
+        state.presets = state.presets.filter((p) => p.id !== preset.id);
+        saveState();
+        renderPresetsList();
+        renderOverview();
+        syncToSheet({ operation: 'config_only', presets: state.presets }, { silent: true });
+        showToast('已刪除常吃餐點');
+      }
+    });
+
+    document.getElementById('presetForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const id = document.getElementById('presetFormId').value;
+      const payload = {
+        name: document.getElementById('presetFormName').value.trim(),
+        category: document.getElementById('presetFormCategory').value,
+        calories: Math.max(0, Math.round(Number(document.getElementById('presetFormCalories').value) || 0)),
+        protein: Math.max(0, Number(document.getElementById('presetFormProtein').value) || 0),
+        carbs: Math.max(0, Number(document.getElementById('presetFormCarbs').value) || 0),
+        fat: Math.max(0, Number(document.getElementById('presetFormFat').value) || 0),
+        hiddenFatRisk: document.getElementById('presetFormHiddenFat').value.trim()
+      };
+      if (id) {
+        const idx = state.presets.findIndex((p) => p.id === id);
+        if (idx !== -1) state.presets[idx] = { ...state.presets[idx], ...payload };
+        showToast('已更新常吃餐點');
+      } else {
+        state.presets.unshift({ id: generateId('preset'), ...payload });
+        showToast('已新增常吃餐點');
+      }
+      saveState();
+      renderPresetsList();
+      renderOverview();
+      syncToSheet({ operation: 'config_only', presets: state.presets }, { silent: true });
+      closeModal('presetModal');
+    });
+
+    // Settings: Theme
+    document.querySelectorAll('.theme-choice-btn').forEach((btn) => {
+      btn.addEventListener('click', () => applyTheme(btn.dataset.themeChoice));
+    });
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+      if (getSavedTheme() === 'system') applyTheme('system');
+    });
+
+    // Settings: Backup & Reset
+    document.getElementById('btnExportJson').addEventListener('click', exportBackupJson);
+    document.getElementById('btnImportJson').addEventListener('click', () => {
+      document.getElementById('importJsonInput').click();
+    });
+    document.getElementById('importJsonInput').addEventListener('change', (e) => {
+      importBackupJson(e.target.files?.[0]);
+    });
+    document.getElementById('btnResetMeals').addEventListener('click', async () => {
+      if (!confirm('確定要清空所有飲食紀錄（並同步清空試算表餐點紀錄）嗎？建議先匯出 JSON 備份。')) return;
+      state.meals = [];
+      state.lastReport = null;
+      saveState();
+      renderOverview();
+      showToast('已清空所有飲食紀錄');
+      await syncToSheet({ operation: 'replace_all', meals: [] }, { silent: true });
+    });
+  }
+
+  // -------------------- Bootstrap --------------------
+  function init() {
+    // Clean up any legacy direct API key from older versions
+    try {
+      localStorage.removeItem(STORAGE_KEYS.LEGACY_API_KEY);
+    } catch {}
+
+    applyTheme(getSavedTheme());
+    bindEvents();
+    checkIosInstallTip();
+    registerServiceWorker();
+    renderOverview();
+    renderAiContextBar();
+
+    if (isGasConfigured()) {
+      pullFromSheet({ silent: true });
+    } else {
+      updateSyncStatusUI('本機離線快取', '💾', false);
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
+})();
