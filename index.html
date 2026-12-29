@@ -381,6 +381,16 @@
             <input id="galleryInput" type="file" accept="image/*" class="hidden" />
           </div>
 
+          <!-- Optional Scale Weight Input (Grams) -->
+          <div class="flex items-center gap-2">
+            <label for="chatWeightInput" class="text-sm font-semibold text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0">
+              ⚖️ 重量 (g) [選填]
+            </label>
+            <input id="chatWeightInput" type="number" inputmode="numeric" min="0" max="5000" step="1"
+              placeholder="例如 150"
+              class="form-input flex-1 !py-2 tabular-nums" />
+          </div>
+
           <!-- Textarea + Send -->
           <div class="flex items-end gap-2">
             <textarea id="chatInput" rows="1" placeholder="描述餐點、回覆教練，或拍照傳送…"
@@ -777,11 +787,15 @@
           </div>
         </div>
 
-        <!-- Meal Text Input + One-Tap AI Estimate -->
+        <!-- Meal Text Input + Optional Weight + One-Tap AI Estimate -->
         <div class="space-y-2.5">
           <div>
             <label for="mealFormName" class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-1">餐點內容</label>
             <input id="mealFormName" type="text" required placeholder="例如：鮪魚蛋餅＋無糖豆漿、雞腿便當飯減半" class="form-input" />
+          </div>
+          <div>
+            <label for="mealFormWeight" class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-1">⚖️ 重量 (g) [選填]</label>
+            <input id="mealFormWeight" type="number" inputmode="numeric" min="0" max="5000" step="1" placeholder="例如 150" class="form-input tabular-nums" />
           </div>
           <button id="btnAiEstimateMeal" type="button"
             class="w-full h-12 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 disabled:opacity-50 active:scale-[0.98] text-white text-base font-bold inline-flex items-center justify-center gap-1.5 shadow-sm shadow-emerald-500/20 transition">

@@ -310,7 +310,7 @@
     return data;
   }
 
-  async function callGeminiViaGas({ model, systemPrompt, contents, text, imageBase64, imageMime, temperature = 0.35 }) {
+  async function callGeminiViaGas({ model, systemPrompt, contents, text, imageBase64, imageMime, weightGrams = null, temperature = 0.35 }) {
     const data = await callGasPost({
       action: 'analyze',
       model: model || getGeminiModel(),
@@ -319,6 +319,7 @@
       text,
       imageBase64,
       imageMime,
+      weightGrams: Number(weightGrams) > 0 ? Math.round(Number(weightGrams)) : null,
       temperature
     });
     if (!data.text) {
@@ -383,6 +384,7 @@
           protein: Math.max(0, Number((Number(m.protein) || 0).toFixed(1))),
           fat: Math.max(0, Number((Number(m.fat) || 0).toFixed(1))),
           hiddenFatRisk: String(m.hiddenFatRisk || ''),
+          weightGrams: Number(m.weightGrams) > 0 ? Math.round(Number(m.weightGrams)) : null,
           createdAt: Number(m.createdAt) || Date.now()
         }));
       }
@@ -851,6 +853,7 @@
                   <div class="min-w-0 flex-1">
                     <div class="flex items-center gap-2 flex-wrap">
                       <p class="text-base font-bold text-slate-900 dark:text-white leading-snug">${escapeHtml(m.name)}</p>
+                      ${Number(m.weightGrams) > 0 ? `<span class="text-sm font-semibold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 tabular-nums">⚖️ ${Math.round(Number(m.weightGrams))}g</span>` : ''}
                       ${m.time ? `<span class="text-sm text-slate-400 tabular-nums">${escapeHtml(m.time)}</span>` : ''}
                     </div>
                     <p class="text-sm text-slate-500 dark:text-slate-400 tabular-nums mt-1">
@@ -931,6 +934,7 @@
       ? normalizeCategory(meal.category)
       : defaultCat || guessCategoryByTime();
     document.getElementById('mealFormName').value = isEdit ? meal.name : '';
+    document.getElementById('mealFormWeight').value = isEdit && Number(meal.weightGrams) > 0 ? Math.round(Number(meal.weightGrams)) : '';
     document.getElementById('mealFormCalories').value = isEdit ? meal.calories : '';
     document.getElementById('mealFormProtein').value = isEdit ? meal.protein : 0;
     document.getElementById('mealFormCarbs').value = isEdit ? meal.carbs : 0;
@@ -952,6 +956,8 @@
     const nameInput = document.getElementById('mealFormName');
     const mealText = (nameInput.value || '').trim();
     const category = document.getElementById('mealFormCategory').value || '午餐';
+    const rawWeight = (document.getElementById('mealFormWeight')?.value || '').trim();
+    const weightGrams = rawWeight !== '' && Number(rawWeight) > 0 ? Math.round(Number(rawWeight)) : null;
 
     if (!mealText) {
       showToast('請先輸入餐點內容，例如：鮪魚蛋餅＋無糖豆漿');
@@ -1002,6 +1008,9 @@
         `常吃餐點庫參考：\n${presetsHint}`,
         `本次餐別：${category}`,
         `餐點內容：${mealText}`,
+        weightGrams
+          ? `【實秤重量】使用者已實際秤重，本份餐點／食材總重量為 ${weightGrams} 公克。請務必以這個實際克數為基準精準換算熱量與蛋白質、碳水、脂肪。`
+          : '（未填寫秤重克數，請依台灣常見標準份量估算）',
         '請立刻回傳估算 JSON。'
       ].join('\n\n');
 
@@ -1009,6 +1018,7 @@
         action: 'analyze',
         model: getGeminiModel(),
         image: null,
+        weightGrams,
         text: userPrompt,
         systemPrompt,
         temperature: 0.25,
@@ -1254,6 +1264,7 @@
       protein: Math.max(0, Number((Number(mealObj.protein) || 0).toFixed(1))),
       fat: Math.max(0, Number((Number(mealObj.fat) || 0).toFixed(1))),
       hiddenFatRisk: String(mealObj.hiddenFatRisk || '').trim(),
+      weightGrams: Number(mealObj.weightGrams) > 0 ? Math.round(Number(mealObj.weightGrams)) : null,
       createdAt: Date.now()
     };
     state.meals.push(entry);
@@ -1517,6 +1528,11 @@ ${presetsSummary}
                     ? `<img src="${msg.imageThumb}" alt="上傳餐點照" class="rounded-xl max-h-48 w-auto object-cover border border-white/25" />`
                     : ''
                 }
+                ${
+                  Number(msg.weightGrams) > 0
+                    ? `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/20 text-white text-sm font-bold tabular-nums">⚖️ 實秤 ${Math.round(Number(msg.weightGrams))}g</span>`
+                    : ''
+                }
                 ${msg.text ? `<p class="text-base leading-relaxed whitespace-pre-wrap">${escapeHtml(msg.text)}</p>` : ''}
               </div>
             </div>
@@ -1535,7 +1551,7 @@ ${presetsSummary}
                       <div class="rounded-xl bg-slate-50 dark:bg-[#0E151D] border border-slate-200/80 dark:border-slate-700/70 p-3.5 space-y-2.5">
                         <div class="flex items-start justify-between gap-2">
                           <div class="min-w-0">
-                            <p class="text-base font-bold text-slate-900 dark:text-white leading-snug">${escapeHtml(m.name)}</p>
+                            <p class="text-base font-bold text-slate-900 dark:text-white leading-snug">${escapeHtml(m.name)}${Number(m.weightGrams) > 0 ? ` <span class="text-sm font-semibold text-emerald-700 dark:text-emerald-300 tabular-nums">(⚖️ ${Math.round(Number(m.weightGrams))}g)</span>` : ''}</p>
                             <div class="flex items-center gap-1.5 mt-1.5">
                               <select data-ai-cat-msg="${msgIdx}" data-ai-cat-meal="${mealIdx}"
                                 class="text-[16px] font-semibold rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-slate-700 dark:text-slate-200">
@@ -1628,7 +1644,10 @@ ${presetsSummary}
     }
 
     const inputEl = document.getElementById('chatInput');
+    const weightEl = document.getElementById('chatWeightInput');
     const userText = (overrideText !== null ? overrideText : inputEl.value).trim();
+    const rawWeight = (weightEl?.value || '').trim();
+    const weightGrams = rawWeight !== '' && Number(rawWeight) > 0 ? Math.round(Number(rawWeight)) : null;
     const imgPayload = pendingImage ? { ...pendingImage } : null;
 
     if (!userText && !imgPayload) {
@@ -1637,10 +1656,15 @@ ${presetsSummary}
     }
 
     const displayText = userText || '請幫我分析這張照片的餐點熱量、營養素與隱形油脂風險。';
+    const rawPromptText = weightGrams
+      ? `${displayText}\n（實秤總重量：${weightGrams} 公克，請以此實際克數為基準精準換算熱量與蛋白質、碳水、脂肪。）`
+      : displayText;
 
     chatHistory.push({
       role: 'user',
       text: displayText,
+      rawText: rawPromptText,
+      weightGrams,
       imageThumb: imgPayload ? imgPayload.thumbUrl : null,
       imageBase64: imgPayload ? imgPayload.base64 : null,
       imageMime: imgPayload ? imgPayload.mimeType : null,
@@ -1651,6 +1675,7 @@ ${presetsSummary}
       inputEl.value = '';
       inputEl.style.height = 'auto';
     }
+    if (weightEl) weightEl.value = '';
     clearPendingImage();
 
     isAiLoading = true;
@@ -1679,10 +1704,21 @@ ${presetsSummary}
       const rawReply = await callGeminiViaGas({
         model: getGeminiModel(),
         systemPrompt: buildCoachSystemPrompt(),
-        contents
+        contents,
+        weightGrams
       });
 
       const { cleanText, parsedMeals } = extractStructuredMeals(rawReply);
+
+      // Carry forward weightGrams from current turn (or previous user turn if AI asked a clarifying question first)
+      let effectiveWeight = weightGrams;
+      if (!effectiveWeight) {
+        const recentUserWithWeight = [...chatHistory].reverse().slice(0, 4).find((h) => h.role === 'user' && Number(h.weightGrams) > 0);
+        if (recentUserWithWeight) effectiveWeight = recentUserWithWeight.weightGrams;
+      }
+      if (effectiveWeight && parsedMeals.length === 1 && !parsedMeals[0].weightGrams) {
+        parsedMeals[0].weightGrams = effectiveWeight;
+      }
 
       chatHistory.push({
         role: 'model',
@@ -2518,6 +2554,9 @@ ${daySummaries}
         return;
       }
 
+      const rawWeightVal = (document.getElementById('mealFormWeight')?.value || '').trim();
+      const weightGrams = rawWeightVal !== '' && Number(rawWeightVal) > 0 ? Math.round(Number(rawWeightVal)) : null;
+
       const payload = {
         date: document.getElementById('mealFormDate').value || selectedDate,
         category: document.getElementById('mealFormCategory').value,
@@ -2526,7 +2565,8 @@ ${daySummaries}
         protein: Math.max(0, Number(document.getElementById('mealFormProtein').value) || 0),
         carbs: Math.max(0, Number(document.getElementById('mealFormCarbs').value) || 0),
         fat: Math.max(0, Number(document.getElementById('mealFormFat').value) || 0),
-        hiddenFatRisk: document.getElementById('mealFormHiddenFat').value.trim()
+        hiddenFatRisk: document.getElementById('mealFormHiddenFat').value.trim(),
+        weightGrams
       };
 
       if (id) {
@@ -2635,7 +2675,8 @@ ${daySummaries}
           carbs: meal.carbs,
           protein: meal.protein,
           fat: meal.fat,
-          hiddenFatRisk: meal.hiddenFatRisk
+          hiddenFatRisk: meal.hiddenFatRisk,
+          weightGrams: meal.weightGrams || null
         });
         meal.added = true;
         saveChatHistory();

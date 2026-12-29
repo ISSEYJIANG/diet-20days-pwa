@@ -40,7 +40,8 @@ const MEAL_HEADERS = [
   'fat',
   'hiddenFatRisk',
   'createdAt',
-  'updatedAt'
+  'updatedAt',
+  'weightGrams'
 ];
 
 // -------------------- HTTP Entry Points --------------------
@@ -212,7 +213,15 @@ function callGeminiProxy_(payload) {
     contents = [{ role: 'user', parts: parts }];
   }
 
-  const systemPrompt = payload.systemPrompt || getFallbackSystemPrompt_();
+  const weightGrams = Number(payload.weightGrams) > 0 ? Math.round(Number(payload.weightGrams)) : 0;
+  let systemPrompt = payload.systemPrompt || getFallbackSystemPrompt_();
+  if (weightGrams > 0) {
+    systemPrompt =
+      (systemPrompt ? systemPrompt + '\n\n' : '') +
+      '【重要秤重依據】使用者已實際秤重，本份餐點／食材總重量為 ' +
+      weightGrams +
+      ' 公克。請務必以這個實際克數為基準，精準換算熱量與蛋白質、碳水、脂肪，切勿忽略重量自行臆測份量。';
+  }
   const temperature = typeof payload.temperature === 'number' ? payload.temperature : 0.35;
 
   const requestBody = {
@@ -423,6 +432,11 @@ function ensureMealsSheet_(ss) {
   } else if (sheet.getLastRow() === 0) {
     sheet.getRange(1, 1, 1, MEAL_HEADERS.length).setValues([MEAL_HEADERS]);
     sheet.setFrozenRows(1);
+  } else if (sheet.getLastColumn() < MEAL_HEADERS.length) {
+    // 自動補上新增欄位標題（例如 weightGrams），不影響既有資料欄序
+    const missingCount = MEAL_HEADERS.length - sheet.getLastColumn();
+    const missingHeaders = MEAL_HEADERS.slice(sheet.getLastColumn());
+    sheet.getRange(1, sheet.getLastColumn() + 1, 1, missingCount).setValues([missingHeaders]);
   }
   return sheet;
 }
@@ -449,6 +463,7 @@ function formatCellDate_(val) {
 
 function mealToRow_(meal) {
   const nowIso = new Date().toISOString();
+  const weightVal = Number(meal.weightGrams) > 0 ? Math.round(Number(meal.weightGrams)) : '';
   return [
     String(meal.id || ''),
     String(meal.date || ''),
@@ -461,7 +476,8 @@ function mealToRow_(meal) {
     Number(meal.fat) || 0,
     String(meal.hiddenFatRisk || ''),
     Number(meal.createdAt) || Date.now(),
-    nowIso
+    nowIso,
+    weightVal
   ];
 }
 
@@ -477,6 +493,7 @@ function readAllDataFromSheet_() {
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
       if (!r[0] && !r[4]) continue;
+      const w = Number(r[12]) > 0 ? Math.round(Number(r[12])) : null;
       meals.push({
         id: String(r[0]),
         date: formatCellDate_(r[1]),
@@ -488,7 +505,8 @@ function readAllDataFromSheet_() {
         protein: Number(r[7]) || 0,
         fat: Number(r[8]) || 0,
         hiddenFatRisk: String(r[9] || ''),
-        createdAt: Number(r[10]) || Date.now()
+        createdAt: Number(r[10]) || Date.now(),
+        weightGrams: w
       });
     }
   }
