@@ -25,6 +25,8 @@
     { id: '點心', label: '點心／加餐', icon: '🍪', color: '#A855F7' }
   ];
 
+  const DEFAULT_GAS_URL =
+    'https://script.google.com/macros/s/AKfycby8yn_ECqRJ41LciUEjZNlgVjQHpe2RrQxwmcQWpRksRzyP1sJ4b-wBlSJzHv9v2CGZHg/exec';
   const DEFAULT_MODEL = 'gemini-2.5-flash';
   const RING_CIRCUMFERENCE = 2 * Math.PI * 58; // r=58 => ~364.4247
 
@@ -207,7 +209,7 @@
   }
 
   function getGasUrl() {
-    return (localStorage.getItem(STORAGE_KEYS.GAS_URL) || '').trim();
+    return (localStorage.getItem(STORAGE_KEYS.GAS_URL) || DEFAULT_GAS_URL).trim();
   }
 
   function getPasscode() {
@@ -1179,9 +1181,10 @@ ${presetsSummary}
     if (isAiLoading) return;
 
     if (!isGasConfigured()) {
-      showToast('請先至「設定」輸入 GAS 網址與通關密語');
+      showToast('請先至「設定」輸入專屬通關密語');
       switchTab('settings');
-      document.getElementById('inputGasUrl').focus();
+      const focusTarget = getGasUrl() ? 'inputPasscode' : 'inputGasUrl';
+      document.getElementById(focusTarget).focus();
       return;
     }
 
@@ -1657,6 +1660,9 @@ ${daySummaries}
     if (gasUrl && passcode) {
       badge.textContent = '已設定雲端連線';
       badge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 shrink-0';
+    } else if (gasUrl) {
+      badge.textContent = '請輸入通關密語';
+      badge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 shrink-0';
     } else {
       badge.textContent = '未設定';
       badge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 shrink-0';
@@ -2135,7 +2141,8 @@ ${daySummaries}
       renderAiContextBar();
       showToast('已儲存雲端中轉站設定');
 
-      if (gasUrl && passcode) {
+      const effectiveGasUrl = gasUrl || DEFAULT_GAS_URL;
+      if (effectiveGasUrl && passcode) {
         await pullFromSheet({ silent: false });
       } else {
         updateSyncStatusUI('本機離線快取', '💾', false);
