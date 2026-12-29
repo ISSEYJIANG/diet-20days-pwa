@@ -146,6 +146,7 @@
   let pendingImage = null; // { base64, mimeType, previewUrl, thumbUrl, infoText }
   let isAiLoading = false;
   let isSyncing = false;
+  let isGasSettingsUnlocked = false;
   let charts = { trend: null, macro: null, category: null };
   let toastTimer = null;
 
@@ -556,6 +557,11 @@
 
   // -------------------- Navigation & Tab Switching --------------------
   function switchTab(tabName) {
+    if (activeTab === 'settings' && tabName !== 'settings') {
+      isGasSettingsUnlocked = false;
+      const passEl = document.getElementById('inputPasscode');
+      if (passEl) passEl.type = 'password';
+    }
     activeTab = tabName;
     document.querySelectorAll('.tab-view').forEach((sec) => {
       sec.classList.toggle('hidden', sec.id !== `view-${tabName}`);
@@ -1652,20 +1658,45 @@ ${daySummaries}
   function renderSettings() {
     const gasUrl = getGasUrl();
     const passcode = getPasscode();
+    const model = getGeminiModel();
+    const configured = Boolean(gasUrl && passcode);
+
     document.getElementById('inputGasUrl').value = gasUrl;
     document.getElementById('inputPasscode').value = passcode;
-    document.getElementById('selectGeminiModel').value = getGeminiModel();
+    document.getElementById('selectGeminiModel').value = model;
 
     const badge = document.getElementById('settingsGasBadge');
-    if (gasUrl && passcode) {
-      badge.textContent = '已設定雲端連線';
-      badge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 shrink-0';
-    } else if (gasUrl) {
-      badge.textContent = '請輸入通關密語';
-      badge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 shrink-0';
+    const unlockBtn = document.getElementById('btnUnlockGasSettings');
+    const lockBtn = document.getElementById('btnLockGasSettings');
+    const lockedStatus = document.getElementById('gasLockedStatus');
+    const configFields = document.getElementById('gasConfigFields');
+    const modelHint = document.getElementById('gasLockedModelHint');
+
+    if (configured) {
+      // Configured: collapse sensitive inputs by default unless user explicitly unlocked
+      badge.classList.add('hidden');
+      const isLocked = !isGasSettingsUnlocked;
+      lockedStatus.classList.toggle('hidden', !isLocked);
+      configFields.classList.toggle('hidden', isLocked);
+      unlockBtn.classList.toggle('hidden', !isLocked);
+      lockBtn.classList.toggle('hidden', isLocked);
+      if (modelHint) modelHint.textContent = `AI 模型：${model}`;
     } else {
-      badge.textContent = '未設定';
-      badge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 shrink-0';
+      // First-time / unconfigured: always auto-expand inputs
+      isGasSettingsUnlocked = false;
+      lockedStatus.classList.add('hidden');
+      configFields.classList.remove('hidden');
+      unlockBtn.classList.add('hidden');
+      lockBtn.classList.add('hidden');
+      badge.classList.remove('hidden');
+
+      if (gasUrl) {
+        badge.textContent = '請輸入通關密語';
+        badge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 shrink-0';
+      } else {
+        badge.textContent = '未設定';
+        badge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 shrink-0';
+      }
     }
 
     const p = state.profile;
@@ -1758,6 +1789,8 @@ ${daySummaries}
       localStorage.setItem(STORAGE_KEYS.GAS_URL, gasUrl);
       localStorage.setItem(STORAGE_KEYS.PASSCODE, passcode);
       localStorage.setItem(STORAGE_KEYS.MODEL, model);
+      isGasSettingsUnlocked = false;
+      document.getElementById('inputPasscode').type = 'password';
       renderSettings();
       renderAiContextBar();
 
@@ -2121,6 +2154,16 @@ ${daySummaries}
     });
 
     // Settings: GAS Proxy & Cloud Sync
+    document.getElementById('btnUnlockGasSettings').addEventListener('click', () => {
+      if (!confirm('確定要解鎖並修改連線設定嗎？')) return;
+      isGasSettingsUnlocked = true;
+      renderSettings();
+    });
+    document.getElementById('btnLockGasSettings').addEventListener('click', () => {
+      isGasSettingsUnlocked = false;
+      document.getElementById('inputPasscode').type = 'password';
+      renderSettings();
+    });
     document.getElementById('btnTogglePasscode').addEventListener('click', () => {
       const inp = document.getElementById('inputPasscode');
       inp.type = inp.type === 'password' ? 'text' : 'password';
@@ -2137,6 +2180,8 @@ ${daySummaries}
       else localStorage.removeItem(STORAGE_KEYS.PASSCODE);
 
       localStorage.setItem(STORAGE_KEYS.MODEL, model);
+      isGasSettingsUnlocked = false;
+      document.getElementById('inputPasscode').type = 'password';
       renderSettings();
       renderAiContextBar();
       showToast('已儲存雲端中轉站設定');
