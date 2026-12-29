@@ -188,6 +188,42 @@ textarea {
   color: #34d399;
 }
 
+/* AI Next-Meal Scene Capsule Buttons */
+.scene-pill {
+  padding: 0.65rem 0.35rem;
+  border-radius: 0.9rem;
+  border: 1.5px solid #e2e8f0;
+  background-color: #f8fafc;
+  color: #475569;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.dark .scene-pill {
+  border-color: #243242;
+  background-color: #0e151d;
+  color: #cbd5e1;
+}
+
+.scene-pill:active {
+  transform: scale(0.96);
+}
+
+.scene-pill.active-scene {
+  border-color: #10b981;
+  background-color: rgba(16, 185, 129, 0.14);
+  color: #047857;
+}
+
+.dark .scene-pill.active-scene {
+  border-color: #34d399;
+  background-color: rgba(52, 211, 153, 0.18);
+  color: #34d399;
+}
+
 /* Chat Bubbles */
 .chat-bubble-user {
   background: linear-gradient(135deg, #10b981, #059669);

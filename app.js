@@ -147,6 +147,9 @@
   let isAiLoading = false;
   let isSyncing = false;
   let isGasSettingsUnlocked = false;
+  let selectedRecScene = '超商外食';
+  let latestRecommendations = [];
+  let latestRecommendSummary = '';
   let charts = { trend: null, macro: null, category: null };
   let toastTimer = null;
 
@@ -807,6 +810,168 @@
     if (h >= 11 && h < 15) return '午餐';
     if (h >= 17 && h < 21) return '晚餐';
     return '點心';
+  }
+
+  // -------------------- AI Proactive Next-Meal Recommendation --------------------
+  function getCurrentBudgetSnapshot() {
+    const limit = Math.max(1, Number(state.profile.calorieLimit) || 1800);
+    const proteinTarget = Math.max(1, Number(state.profile.proteinTarget) || 90);
+    const totals = getDayTotals(selectedDate);
+    const remainingCalories = Math.round(limit - totals.calories);
+    const remainingProtein = Math.max(0, Number((proteinTarget - totals.protein).toFixed(1)));
+    const mealType = selectedRecScene === '低卡點心' ? '點心' : guessCategoryByTime();
+    return { remainingCalories, remainingProtein, mealType };
+  }
+
+  function refreshRecommendStatusUI() {
+    const { remainingCalories, remainingProtein, mealType } = getCurrentBudgetSnapshot();
+    const statusEl = document.getElementById('recommendStatusText');
+    const mealHintEl = document.getElementById('recommendMealTypeHint');
+    if (!statusEl || !mealHintEl) return;
+
+    const proteinPart =
+      remainingProtein > 0 ? `蛋白質缺 ${formatNumber(remainingProtein, 1)}g` : '蛋白質已達標 🎉';
+
+    if (remainingCalories >= 0) {
+      statusEl.textContent = `距離今日目標還剩 ${formatNumber(remainingCalories)} kcal｜${proteinPart}`;
+    } else {
+      statusEl.textContent = `今日已超出 ${formatNumber(Math.abs(remainingCalories))} kcal｜${proteinPart}`;
+    }
+
+    const mealLabel = mealType === '點心' ? '點心／加餐' : mealType;
+    mealHintEl.textContent = `系統判斷餐別：${mealLabel}（記錄日：${formatShortDate(selectedDate)}）`;
+  }
+
+  function openRecommendModal() {
+    refreshRecommendStatusUI();
+    openModal('recommendModal');
+  }
+
+  function renderRecommendationResults(summaryText, items) {
+    const box = document.getElementById('recommendResults');
+    if (!box) return;
+    box.classList.remove('hidden');
+
+    const summaryHtml = summaryText
+      ? `<p class="text-[15px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50/70 dark:bg-emerald-950/40 rounded-xl px-3.5 py-2.5 leading-relaxed">💡 ${escapeHtml(summaryText)}</p>`
+      : '';
+
+    const cardsHtml = items
+      .map(
+        (item, idx) => `
+        <div class="rounded-2xl bg-slate-50 dark:bg-[#0E151D] border border-slate-200/80 dark:border-slate-700/80 p-4 space-y-3">
+          <div class="flex items-start justify-between gap-2.5">
+            <div class="min-w-0 flex-1">
+              <span class="inline-block text-sm font-bold px-2 py-0.5 rounded-md bg-emerald-100/80 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-200 mb-1">選項 ${idx + 1} · ${escapeHtml(item.category)}</span>
+              <h4 class="text-base font-bold text-slate-900 dark:text-white leading-snug">${escapeHtml(item.name)}</h4>
+            </div>
+            <div class="text-right shrink-0">
+              <span class="text-xl font-extrabold tabular-nums text-emerald-600 dark:text-emerald-400 leading-tight">${formatNumber(item.calories)}</span>
+              <span class="block text-sm text-slate-400 leading-tight">kcal</span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-1.5 text-center text-sm tabular-nums">
+            <div class="rounded-lg bg-blue-50/90 dark:bg-blue-950/40 py-1.5 text-blue-800 dark:text-blue-300 font-bold">蛋 ${formatNumber(item.protein, 1)}g</div>
+            <div class="rounded-lg bg-amber-50/90 dark:bg-amber-950/40 py-1.5 text-amber-800 dark:text-amber-300 font-semibold">碳 ${formatNumber(item.carbs, 1)}g</div>
+            <div class="rounded-lg bg-rose-50/90 dark:bg-rose-950/40 py-1.5 text-rose-800 dark:text-rose-300 font-semibold">脂 ${formatNumber(item.fat, 1)}g</div>
+          </div>
+
+          ${
+            item.reason
+              ? `<p class="text-[15px] text-slate-700 dark:text-slate-200 leading-relaxed">${escapeHtml(item.reason)}</p>`
+              : ''
+          }
+
+          ${
+            item.tip
+              ? `<div class="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-900/50 px-3 py-2 text-sm text-amber-800 dark:text-amber-200 leading-relaxed">
+                   <strong>⚠️ 避雷提醒：</strong>${escapeHtml(item.tip)}
+                 </div>`
+              : ''
+          }
+
+          <div class="flex justify-end pt-0.5">
+            <button type="button" data-adopt-rec="${idx}"
+              class="h-11 px-4 rounded-xl text-[15px] font-bold inline-flex items-center justify-center gap-1.5 active:scale-[0.98] transition ${
+                item.adopted
+                  ? 'bg-slate-200 dark:bg-slate-800 text-emerald-700 dark:text-emerald-400'
+                  : 'bg-emerald-500 hover:bg-emerald-600 text-white shadow-sm shadow-emerald-500/20'
+              }">
+              ${item.adopted ? '✓ 已加入今日紀錄' : '＋ 直接採用並加入紀錄'}
+            </button>
+          </div>
+        </div>
+      `
+      )
+      .join('');
+
+    box.innerHTML = summaryHtml + cardsHtml;
+  }
+
+  async function runNextMealRecommend() {
+    if (!isGasConfigured()) {
+      closeModal('recommendModal');
+      showToast('請先至「設定」輸入專屬通關密語');
+      switchTab('settings');
+      const focusTarget = getGasUrl() ? 'inputPasscode' : 'inputGasUrl';
+      document.getElementById(focusTarget).focus();
+      return;
+    }
+
+    const btn = document.getElementById('btnRunRecommend');
+    const resultsBox = document.getElementById('recommendResults');
+    const note = (document.getElementById('recommendNoteInput').value || '').trim();
+    const { remainingCalories, remainingProtein, mealType } = getCurrentBudgetSnapshot();
+
+    const originalHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<span>⏳</span><span>AI 挑選台灣常見選項中…</span>';
+
+    try {
+      const data = await callGasPost({
+        action: 'recommend',
+        remainingCalories,
+        remainingProtein,
+        mealType,
+        scene: selectedRecScene,
+        note,
+        model: getGeminiModel()
+      });
+
+      const list = Array.isArray(data.recommendations) ? data.recommendations : [];
+      if (!list.length) {
+        throw new Error('未取得有效推薦清單，請再試一次');
+      }
+
+      latestRecommendations = list.map((item) => ({
+        name: String(item.name || '均衡輕食餐').trim(),
+        category: normalizeCategory(item.category || mealType),
+        calories: Math.max(0, Math.round(Number(item.calories) || 0)),
+        protein: Math.max(0, Number((Number(item.protein) || 0).toFixed(1))),
+        carbs: Math.max(0, Number((Number(item.carbs) || 0).toFixed(1))),
+        fat: Math.max(0, Number((Number(item.fat) || 0).toFixed(1))),
+        reason: String(item.reason || '').trim(),
+        tip: String(item.tip || '').trim(),
+        adopted: false
+      }));
+
+      latestRecommendSummary = data.summary || '';
+      renderRecommendationResults(latestRecommendSummary, latestRecommendations);
+      resultsBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    } catch (err) {
+      console.error('Recommend meal error:', err);
+      resultsBox.classList.remove('hidden');
+      resultsBox.innerHTML = `
+        <div class="rounded-xl p-3.5 text-sm leading-relaxed bg-rose-50 dark:bg-rose-950/50 text-rose-800 dark:text-rose-200 border border-rose-200 dark:border-rose-800">
+          ❌ 推薦失敗：${escapeHtml(err.message)}<br/>
+          <span class="opacity-85">提醒：若剛更新 Code.gs，請確認已在 Apps Script「管理部署作業」發佈新版本。</span>
+        </div>
+      `;
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = originalHtml;
+    }
   }
 
   function addMealRecord(mealObj) {
@@ -1945,6 +2110,41 @@ ${daySummaries}
     document.getElementById('btnOverviewAiLog').addEventListener('click', () => switchTab('ai'));
     document.getElementById('btnManualAddMeal').addEventListener('click', () => openMealModal(null));
     document.getElementById('btnGoManagePresets').addEventListener('click', () => switchTab('settings'));
+    document.getElementById('btnOpenRecommend').addEventListener('click', openRecommendModal);
+
+    // Recommend Modal interactions
+    document.getElementById('recommendSceneGroup').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-rec-scene]');
+      if (!btn) return;
+      selectedRecScene = btn.dataset.recScene;
+      document.querySelectorAll('#recommendSceneGroup .scene-pill').forEach((pill) => {
+        pill.classList.toggle('active-scene', pill === btn);
+      });
+      refreshRecommendStatusUI();
+    });
+    document.getElementById('btnRunRecommend').addEventListener('click', runNextMealRecommend);
+    document.getElementById('recommendResults').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-adopt-rec]');
+      if (!btn) return;
+      const idx = Number(btn.dataset.adoptRec);
+      const item = latestRecommendations[idx];
+      if (!item) return;
+
+      addMealRecord({
+        date: selectedDate,
+        category: item.category,
+        name: item.name,
+        calories: item.calories,
+        carbs: item.carbs,
+        protein: item.protein,
+        fat: item.fat,
+        hiddenFatRisk: item.tip
+      });
+      item.adopted = true;
+      renderRecommendationResults(latestRecommendSummary, latestRecommendations);
+      refreshRecommendStatusUI();
+      showToast(`已採用並加入紀錄：「${item.name}」`);
+    });
 
     // Quick preset strip delegation
     document.getElementById('quickPresetsStrip').addEventListener('click', (e) => {

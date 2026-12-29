@@ -123,6 +123,18 @@ function doPost(e) {
       });
     }
 
+    if (action === 'recommend') {
+      const recResult = handleRecommendMeal_(payload);
+      return jsonResponse_({
+        ok: true,
+        summary: recResult.summary,
+        recommendations: recResult.recommendations,
+        mealType: recResult.mealType,
+        scene: recResult.scene,
+        model: recResult.model
+      });
+    }
+
     if (action === 'sync') {
       const syncResult = handleSheetSync_(payload);
       return jsonResponse_({
@@ -211,6 +223,10 @@ function callGeminiProxy_(payload) {
     }
   };
 
+  if (payload.responseMimeType) {
+    requestBody.generationConfig.responseMimeType = payload.responseMimeType;
+  }
+
   if (systemPrompt) {
     requestBody.system_instruction = {
       parts: [{ text: systemPrompt }]
@@ -262,6 +278,116 @@ function callGeminiProxy_(payload) {
   }
 
   return { text: text, model: model };
+}
+
+function handleRecommendMeal_(payload) {
+  const remainingCalories = Math.round(Number(payload.remainingCalories) || 0);
+  const remainingProtein = Math.max(0, Number((Number(payload.remainingProtein) || 0).toFixed(1)));
+  const mealType = String(payload.mealType || '午餐').trim();
+  const scene = String(payload.scene || '超商外食').trim();
+  const note = String(payload.note || '').trim();
+
+  const sceneGuideMap = {
+    超商外食: '台灣 7-11、全家便利商店、健康餐盒、自助餐、滷味、麵店或早餐店等隨手買得到的具體品項組合',
+    家常快煮: '台灣家庭常見食材（雞蛋、豆腐、雞胸、魚片、燙青菜、地瓜、燕麥、毛豆、味噌湯等）在 15 分鐘內可快速完成的料理',
+    低卡點心: '台灣超商或超市容易取得的低卡、無負擔、高飽足感或補蛋白解饞點心（如無糖豆漿、茶葉蛋、希臘優格、毛豆、無糖愛玉／仙草、小份水果等）'
+  };
+  const sceneGuide = sceneGuideMap[scene] || sceneGuideMap['超商外食'];
+
+  const budgetNote =
+    remainingCalories > 0
+      ? '今日剩餘熱量額度約 ' + remainingCalories + ' kcal（請盡量控制在剩餘額度內，若剩餘額度較大則安排合理單餐份量，不要塞爆一餐）。'
+      : '今日熱量已達上限（剩餘 ' + remainingCalories + ' kcal），請保持客觀零批判語氣，推薦超輕量、低熱量、高飽足感或補蛋白的微調選擇（約 100～250 kcal）。';
+
+  const systemPrompt = [
+    '你是熟悉台灣外食、便利商店與家常料理的減脂營養教練。',
+    '請全程使用繁體中文（台灣慣用語），保持客觀、務實、零批判語氣。',
+    '請嚴格只輸出合法 JSON（不可加上多餘說明文字），格式如下：',
+    '{',
+    '  "summary": "一句簡短溫和的搭配重點（25字以內）",',
+    '  "recommendations": [',
+    '    {',
+    '      "name": "具體餐點組合名稱（含清楚份量）",',
+    '      "category": "早餐 或 午餐 或 晚餐 或 點心",',
+    '      "calories": 420,',
+    '      "protein": 32,',
+    '      "carbs": 38,',
+    '      "fat": 12,',
+    '      "reason": "推薦理由（精簡1～2句，說明為何適合目前熱量與蛋白質缺口）",',
+    '      "tip": "避雷提醒（如：去皮、醬料減半、飯減半、不喝滷汁或少油技巧）"',
+    '    }',
+    '  ]',
+    '}',
+    '規則：',
+    '1. recommendations 陣列必須剛好有 3 個彼此不同、具體且容易在台灣買到或快速製作的選項。',
+    '2. calories、protein、carbs、fat 必須為純數字。',
+    '3. 若場景為「低卡點心」，category 固定填 "點心"；否則依指定餐別填寫。'
+  ].join('\n');
+
+  const userPrompt = [
+    '【目前飲食狀態】',
+    '- 系統判斷餐別：' + mealType,
+    '- 熱量狀況：' + budgetNote,
+    '- 剩餘蛋白質缺口：' + (remainingProtein > 0 ? remainingProtein + ' g（優先協助補足蛋白質）' : '已達標，維持均衡即可'),
+    '- 指定場景：' + scene + '（參考方向：' + sceneGuide + '）',
+    note ? '- 使用者補充需求：' + note : '- 使用者補充需求：無特別限制',
+    '',
+    '請立刻回傳 3 個台灣常見的具體推薦選項 JSON。'
+  ].join('\n');
+
+  const res = callGeminiProxy_({
+    model: payload.model,
+    systemPrompt: systemPrompt,
+    contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+    temperature: 0.45,
+    responseMimeType: 'application/json'
+  });
+
+  // 容錯解析 JSON（處理可能附帶的 markdown code fence）
+  let rawJson = res.text.trim();
+  const fenceMatch = rawJson.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenceMatch) {
+    rawJson = fenceMatch[1].trim();
+  }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch (err) {
+    throw new Error('AI 推薦格式解析失敗，請再試一次');
+  }
+
+  const rawList = Array.isArray(parsed)
+    ? parsed
+    : Array.isArray(parsed.recommendations)
+    ? parsed.recommendations
+    : [];
+
+  if (!rawList.length) {
+    throw new Error('AI 未回傳有效推薦選項，請稍後再試');
+  }
+
+  const defaultCat = scene === '低卡點心' ? '點心' : mealType;
+  const recommendations = rawList.slice(0, 3).map(function (item) {
+    return {
+      name: String(item.name || '均衡輕食餐').trim(),
+      category: String(item.category || defaultCat).trim(),
+      calories: Math.max(0, Math.round(Number(item.calories) || 0)),
+      protein: Math.max(0, Number((Number(item.protein) || 0).toFixed(1))),
+      carbs: Math.max(0, Number((Number(item.carbs) || 0).toFixed(1))),
+      fat: Math.max(0, Number((Number(item.fat) || 0).toFixed(1))),
+      reason: String(item.reason || '').trim(),
+      tip: String(item.tip || '').trim()
+    };
+  });
+
+  return {
+    summary: String(parsed.summary || '').trim(),
+    recommendations: recommendations,
+    mealType: defaultCat,
+    scene: scene,
+    model: res.model
+  };
 }
 
 function getFallbackSystemPrompt_() {

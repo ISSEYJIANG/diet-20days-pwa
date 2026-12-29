@@ -233,6 +233,16 @@
           </div>
         </div>
 
+        <!-- Proactive AI Next-Meal Recommendation Button -->
+        <button id="btnOpenRecommend" type="button"
+          class="w-full min-h-[54px] px-4 py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 active:scale-[0.98] text-white text-base font-bold flex items-center justify-between gap-2 shadow-md shadow-emerald-500/20 transition">
+          <span class="flex items-center gap-2 text-left">
+            <span class="text-xl leading-none" aria-hidden="true">🍽️</span>
+            <span>不知道吃什麼？AI 推薦下一餐</span>
+          </span>
+          <svg class="w-5 h-5 shrink-0 opacity-90" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+        </button>
+
         <!-- Quick Log from Personal Preset Library -->
         <div id="quickPresetsSection" class="space-y-2.5">
           <div class="flex items-center justify-between px-1">
@@ -787,6 +797,61 @@
             class="flex-1 h-12 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-base font-bold shadow-sm shadow-emerald-500/20">儲存基準</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: AI NEXT-MEAL RECOMMENDATION ==================== -->
+  <div id="recommendModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="recommendModalTitle">
+    <div class="modal-sheet space-y-4">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+        <h3 id="recommendModalTitle" class="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+          <span>🍽️</span><span>AI 推薦下一餐</span>
+        </h3>
+        <button type="button" data-close-modal="recommendModal" aria-label="關閉推薦視窗"
+          class="w-9 h-9 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 text-base flex items-center justify-center">✕</button>
+      </div>
+
+      <!-- Current Remaining Budget Status Banner -->
+      <div class="rounded-2xl bg-emerald-50/85 dark:bg-emerald-950/45 border border-emerald-200/80 dark:border-emerald-800/60 px-4 py-3 space-y-1">
+        <p id="recommendStatusText" class="text-[15px] font-bold text-emerald-900 dark:text-emerald-200 leading-snug">
+          距離今日目標還剩 1,800 kcal｜蛋白質缺 90g
+        </p>
+        <p id="recommendMealTypeHint" class="text-sm text-emerald-700/90 dark:text-emerald-300/90">
+          目前建議餐別：午餐
+        </p>
+      </div>
+
+      <!-- Scene Quick-Select Capsules -->
+      <div class="space-y-2">
+        <p class="text-sm font-semibold text-slate-600 dark:text-slate-300">選擇用餐場景</p>
+        <div id="recommendSceneGroup" class="grid grid-cols-3 gap-2">
+          <button type="button" data-rec-scene="超商外食" class="scene-pill active-scene">🏪 超商/外食</button>
+          <button type="button" data-rec-scene="家常快煮" class="scene-pill">🏠 在家簡單煮</button>
+          <button type="button" data-rec-scene="低卡點心" class="scene-pill">🥤 嘴饞點心</button>
+        </div>
+      </div>
+
+      <!-- Optional Preference Input -->
+      <div>
+        <label for="recommendNoteInput" class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-1.5">補充需求（選填）</label>
+        <input id="recommendNoteInput" type="text" placeholder="例如：想喝熱湯、不想吃澱粉、不吃牛…" class="form-input" />
+      </div>
+
+      <!-- Run Recommend Button -->
+      <button id="btnRunRecommend" type="button"
+        class="w-full h-12 rounded-xl bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 active:scale-[0.98] text-white text-base font-bold inline-flex items-center justify-center gap-2 shadow-sm shadow-emerald-500/25 transition">
+        <span>✨</span><span>馬上推薦 3 個選項</span>
+      </button>
+
+      <!-- Recommendation Results Area -->
+      <div id="recommendResults" class="hidden space-y-3 pt-1">
+        <!-- Dynamically injected summary + 3 cards -->
+      </div>
+
+      <button type="button" data-close-modal="recommendModal"
+        class="w-full h-11 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[15px] font-bold transition">
+        先這樣，關閉視窗
+      </button>
     </div>
   </div>
 
