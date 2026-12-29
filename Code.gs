@@ -124,6 +124,17 @@ function doPost(e) {
       });
     }
 
+    if (action === 'analyzebatch') {
+      const batchRes = handleAnalyzeBatch_(payload);
+      return jsonResponse_({
+        ok: true,
+        summary: batchRes.summary,
+        items: batchRes.items,
+        mealType: batchRes.mealType,
+        model: batchRes.model
+      });
+    }
+
     if (action === 'recommend') {
       const recResult = handleRecommendMeal_(payload);
       return jsonResponse_({
@@ -398,6 +409,107 @@ function handleRecommendMeal_(payload) {
     recommendations: recommendations,
     mealType: defaultCat,
     scene: scene,
+    model: res.model
+  };
+}
+
+function handleAnalyzeBatch_(payload) {
+  const rawText = String(payload.text || '').trim();
+  if (!rawText) {
+    throw new Error('請輸入整餐餐點內容再進行拆解');
+  }
+
+  const mealType = String(payload.mealType || '午餐').trim();
+  const presetsHint = String(payload.presetsHint || '').trim();
+
+  const systemPrompt = [
+    '你是熟悉台灣外食、便當、便利商店與家常飲食份量的減脂營養師（繁體中文）。',
+    '使用者會輸入一段包含多種食物的中文敘述，請自動拆解成多個「獨立食物項目」，並為每一項精準估算熱量與三大營養素。',
+    '請嚴格只輸出合法 JSON（不可加上多餘說明文字），格式如下：',
+    '{',
+    '  "summary": "一句簡短溫和的整餐總評或微調小提醒（35字內，零批判語氣）",',
+    '  "items": [',
+    '    {',
+    '      "name": "具體食物名稱（含份量描述，例如：去皮炸排骨 1片、白飯 半碗、無糖豆漿 1杯）",',
+    '      "calories": 260,',
+    '      "protein": 24,',
+    '      "carbs": 8,',
+    '      "fat": 14,',
+    '      "tip": "簡短營養亮點或隱形油脂提醒（15～25字內）"',
+    '    }',
+    '  ]',
+    '}',
+    '規則：',
+    '1. 遇到便當或組合餐時，請合理拆分為好管理的細項（例如主菜、飯量、炒配菜、飲品、加點品項各自獨立），讓使用者能單獨勾選、編輯或刪除。',
+    '2. calories、protein、carbs、fat 必須為純數字。',
+    '3. 若敘述中提及去皮、飯一半、無糖、少油等條件，務必反映在估算數值與 tip 中。'
+  ].join('\n');
+
+  const userPromptParts = [
+    '【餐別】' + mealType,
+    '【整餐內容敘述】' + rawText
+  ];
+  if (presetsHint) {
+    userPromptParts.push('【使用者常吃餐點基準庫參考】\n' + presetsHint);
+  }
+  userPromptParts.push('請立刻拆解並回傳結構化 JSON。');
+
+  const res = callGeminiProxy_({
+    model: payload.model,
+    systemPrompt: systemPrompt,
+    contents: [{ role: 'user', parts: [{ text: userPromptParts.join('\n\n') }] }],
+    temperature: 0.25,
+    responseMimeType: 'application/json'
+  });
+
+  let cleanJson = res.text.trim();
+  const fenceMatch = cleanJson.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenceMatch) {
+    cleanJson = fenceMatch[1].trim();
+  }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(cleanJson);
+  } catch (err) {
+    const objMatch = cleanJson.match(/\{[\s\S]*\}/);
+    if (!objMatch) {
+      throw new Error('AI 整餐拆解格式解析失敗，請再試一次');
+    }
+    parsed = JSON.parse(objMatch[0]);
+  }
+
+  const rawItems = Array.isArray(parsed)
+    ? parsed
+    : Array.isArray(parsed.items)
+    ? parsed.items
+    : Array.isArray(parsed.meals)
+    ? parsed.meals
+    : [];
+
+  if (!rawItems.length) {
+    throw new Error('AI 未能拆解出食物項目，請補充更具體的餐點名稱再試');
+  }
+
+  const items = rawItems
+    .filter(function (it) {
+      return it && it.name;
+    })
+    .map(function (it) {
+      return {
+        name: String(it.name || '未命名食物').trim(),
+        calories: Math.max(0, Math.round(Number(it.calories) || 0)),
+        protein: Math.max(0, Number((Number(it.protein) || 0).toFixed(1))),
+        carbs: Math.max(0, Number((Number(it.carbs) || 0).toFixed(1))),
+        fat: Math.max(0, Number((Number(it.fat) || 0).toFixed(1))),
+        tip: String(it.tip || it.hiddenFatRisk || '').trim()
+      };
+    });
+
+  return {
+    summary: String(parsed.summary || '').trim(),
+    items: items,
+    mealType: mealType,
     model: res.model
   };
 }

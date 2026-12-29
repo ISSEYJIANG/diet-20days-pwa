@@ -263,6 +263,33 @@ textarea {
   color: #5eead4;
 }
 
+/* Dual-Mode Add Meal Tabs */
+.meal-mode-btn {
+  padding: 0.65rem 0.5rem;
+  border-radius: 0.85rem;
+  font-size: 15px;
+  font-weight: 700;
+  color: #64748b;
+  white-space: nowrap;
+  transition: all 0.16s ease;
+}
+
+.dark .meal-mode-btn {
+  color: #94a3b8;
+}
+
+.meal-mode-btn.active-mode {
+  background-color: #ffffff;
+  color: #059669;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+}
+
+.dark .meal-mode-btn.active-mode {
+  background-color: #141d26;
+  color: #34d399;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+
 /* Chat Bubbles */
 .chat-bubble-user {
   background: linear-gradient(135deg, #10b981, #059669);

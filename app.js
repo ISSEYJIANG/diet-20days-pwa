@@ -160,6 +160,8 @@
   let latestRecommendations = [];
   let latestRecommendSummary = '';
   let pendingActivityType = null;
+  let mealModalMode = 'single';
+  let pendingBatchItems = [];
   let charts = { trend: null, macro: null, category: null };
   let toastTimer = null;
 
@@ -925,31 +927,335 @@
       : '<span>✏️ 或自行輸入營養標示數字 ▾</span>';
   }
 
-  function openMealModal(meal = null, defaultCat = null) {
-    const isEdit = Boolean(meal);
-    document.getElementById('mealModalTitle').textContent = isEdit ? '編輯餐點紀錄' : '新增餐點';
-    document.getElementById('mealFormId').value = isEdit ? meal.id : '';
-    document.getElementById('mealFormDate').value = isEdit ? meal.date : selectedDate;
-    document.getElementById('mealFormCategory').value = isEdit
-      ? normalizeCategory(meal.category)
-      : defaultCat || guessCategoryByTime();
-    document.getElementById('mealFormName').value = isEdit ? meal.name : '';
-    document.getElementById('mealFormWeight').value = isEdit && Number(meal.weightGrams) > 0 ? Math.round(Number(meal.weightGrams)) : '';
-    document.getElementById('mealFormCalories').value = isEdit ? meal.calories : '';
-    document.getElementById('mealFormProtein').value = isEdit ? meal.protein : 0;
-    document.getElementById('mealFormCarbs').value = isEdit ? meal.carbs : 0;
-    document.getElementById('mealFormFat').value = isEdit ? meal.fat : 0;
-    document.getElementById('mealFormHiddenFat').value = isEdit ? meal.hiddenFatRisk || '' : '';
+  function setMealModalMode(mode) {
+    mealModalMode = mode === 'batch' ? 'batch' : 'single';
+    document.querySelectorAll('#mealModeTabs .meal-mode-btn').forEach((btn) => {
+      btn.classList.toggle('active-mode', btn.dataset.mealMode === mealModalMode);
+    });
+    const singlePanel = document.getElementById('mealSinglePanel');
+    const batchPanel = document.getElementById('mealBatchPanel');
+    if (singlePanel) singlePanel.classList.toggle('hidden', mealModalMode !== 'single');
+    if (batchPanel) batchPanel.classList.toggle('hidden', mealModalMode !== 'batch');
+  }
 
+  function resetSingleMealFields() {
+    document.getElementById('mealFormId').value = '';
+    document.getElementById('mealFormName').value = '';
+    document.getElementById('mealFormWeight').value = '';
+    document.getElementById('mealFormCalories').value = '';
+    document.getElementById('mealFormProtein').value = 0;
+    document.getElementById('mealFormCarbs').value = 0;
+    document.getElementById('mealFormFat').value = 0;
+    document.getElementById('mealFormHiddenFat').value = '';
     const tipBox = document.getElementById('mealAiTipBox');
     if (tipBox) {
       tipBox.classList.add('hidden');
       tipBox.innerHTML = '';
     }
+    setMealNutritionFieldsVisible(false);
+  }
 
-    // Collapse nutrition inputs by default on New Meal; expand on Edit
-    setMealNutritionFieldsVisible(isEdit);
+  function resetBatchMealFields() {
+    pendingBatchItems = [];
+    const batchInput = document.getElementById('mealBatchInput');
+    if (batchInput) batchInput.value = '';
+    const resBox = document.getElementById('mealBatchResults');
+    if (resBox) resBox.classList.add('hidden');
+    const tipEl = document.getElementById('mealBatchSummaryTip');
+    if (tipEl) {
+      tipEl.classList.add('hidden');
+      tipEl.textContent = '';
+    }
+    const listEl = document.getElementById('mealBatchList');
+    if (listEl) listEl.innerHTML = '';
+  }
+
+  function openMealModal(meal = null, defaultCat = null) {
+    const isEdit = Boolean(meal);
+    document.getElementById('mealModalTitle').textContent = isEdit ? '編輯餐點紀錄' : '新增餐點';
+    document.getElementById('mealFormDate').value = isEdit ? meal.date : selectedDate;
+    document.getElementById('mealFormCategory').value = isEdit
+      ? normalizeCategory(meal.category)
+      : defaultCat || guessCategoryByTime();
+
+    const modeTabs = document.getElementById('mealModeTabs');
+    const btnSaveAndNext = document.getElementById('btnSaveAndNext');
+    const btnCancelSingle = document.getElementById('btnMealCancelSingle');
+    const btnSaveSingle = document.getElementById('btnSaveSingleMeal');
+
+    if (isEdit) {
+      modeTabs.classList.add('hidden');
+      setMealModalMode('single');
+      btnSaveAndNext.classList.add('hidden');
+      btnCancelSingle.classList.remove('hidden');
+      btnSaveSingle.textContent = '儲存修改';
+
+      document.getElementById('mealFormId').value = meal.id;
+      document.getElementById('mealFormName').value = meal.name;
+      document.getElementById('mealFormWeight').value = Number(meal.weightGrams) > 0 ? Math.round(Number(meal.weightGrams)) : '';
+      document.getElementById('mealFormCalories').value = meal.calories;
+      document.getElementById('mealFormProtein').value = meal.protein;
+      document.getElementById('mealFormCarbs').value = meal.carbs;
+      document.getElementById('mealFormFat').value = meal.fat;
+      document.getElementById('mealFormHiddenFat').value = meal.hiddenFatRisk || '';
+      const tipBox = document.getElementById('mealAiTipBox');
+      if (tipBox) {
+        tipBox.classList.add('hidden');
+        tipBox.innerHTML = '';
+      }
+      setMealNutritionFieldsVisible(true);
+    } else {
+      modeTabs.classList.remove('hidden');
+      setMealModalMode('single');
+      btnSaveAndNext.classList.remove('hidden');
+      btnCancelSingle.classList.add('hidden');
+      btnSaveSingle.textContent = '儲存';
+
+      resetSingleMealFields();
+      resetBatchMealFields();
+    }
+
     openModal('mealModal');
+  }
+
+  function saveSingleMealFromForm({ keepOpenForNext = false } = {}) {
+    const id = document.getElementById('mealFormId').value;
+    const nameVal = document.getElementById('mealFormName').value.trim();
+    const rawCal = document.getElementById('mealFormCalories').value.trim();
+
+    if (!nameVal) {
+      showToast('請輸入餐點名稱');
+      document.getElementById('mealFormName').focus();
+      return false;
+    }
+
+    if (rawCal === '') {
+      setMealNutritionFieldsVisible(true);
+      showToast('請先點「✨ AI 自動估算」或輸入熱量數字');
+      document.getElementById('mealFormCalories').focus();
+      return false;
+    }
+
+    const rawWeightVal = (document.getElementById('mealFormWeight')?.value || '').trim();
+    const weightGrams = rawWeightVal !== '' && Number(rawWeightVal) > 0 ? Math.round(Number(rawWeightVal)) : null;
+
+    const payload = {
+      date: document.getElementById('mealFormDate').value || selectedDate,
+      category: document.getElementById('mealFormCategory').value,
+      name: nameVal,
+      calories: Math.max(0, Math.round(Number(rawCal) || 0)),
+      protein: Math.max(0, Number(document.getElementById('mealFormProtein').value) || 0),
+      carbs: Math.max(0, Number(document.getElementById('mealFormCarbs').value) || 0),
+      fat: Math.max(0, Number(document.getElementById('mealFormFat').value) || 0),
+      hiddenFatRisk: document.getElementById('mealFormHiddenFat').value.trim(),
+      weightGrams
+    };
+
+    if (id) {
+      const idx = state.meals.findIndex((m) => m.id === id);
+      if (idx !== -1) {
+        state.meals[idx] = { ...state.meals[idx], ...payload };
+        saveState();
+        selectedDate = payload.date;
+        renderOverview();
+        showToast('已更新餐點紀錄');
+        syncToSheet({ operation: 'upsert', meal: state.meals[idx] }, { silent: true });
+      }
+      closeModal('mealModal');
+      return true;
+    }
+
+    selectedDate = payload.date;
+    addMealRecord(payload);
+
+    if (keepOpenForNext) {
+      // Preserve same Date & Category; clear name, weight & nutrition to avoid mis-carrying previous grams
+      resetSingleMealFields();
+      showToast(`已儲存「${nameVal}」！請繼續記下一筆`);
+      document.getElementById('mealFormName').focus();
+    } else {
+      showToast(`已新增「${nameVal}」`);
+      closeModal('mealModal');
+    }
+    return true;
+  }
+
+  function renderBatchPreviewList() {
+    const listEl = document.getElementById('mealBatchList');
+    const totalsBar = document.getElementById('mealBatchTotalsBar');
+    const commitBtn = document.getElementById('btnCommitBatchMeals');
+    const category = document.getElementById('mealFormCategory').value || '午餐';
+    if (!listEl || !totalsBar || !commitBtn) return;
+
+    listEl.innerHTML = pendingBatchItems
+      .map(
+        (item, idx) => `
+        <label class="flex items-start gap-3 rounded-xl border p-3 cursor-pointer transition ${
+          item.checked
+            ? 'bg-white dark:bg-[#0E151D] border-emerald-200/90 dark:border-emerald-800/70'
+            : 'bg-slate-50/70 dark:bg-slate-900/50 border-slate-200/60 dark:border-slate-800 opacity-55'
+        }">
+          <input type="checkbox" data-batch-check="${idx}" ${item.checked ? 'checked' : ''}
+            class="mt-1 w-5 h-5 rounded accent-emerald-500 shrink-0 cursor-pointer" />
+          <div class="flex-1 min-w-0">
+            <div class="flex items-start justify-between gap-2">
+              <p class="text-base font-bold text-slate-900 dark:text-white leading-snug">${escapeHtml(item.name)}</p>
+              <span class="text-lg font-extrabold tabular-nums text-emerald-600 dark:text-emerald-400 whitespace-nowrap shrink-0">${formatNumber(item.calories)} <span class="text-sm font-normal text-slate-400">kcal</span></span>
+            </div>
+            <p class="text-sm text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+              蛋 ${formatNumber(item.protein, 1)}g · 碳 ${formatNumber(item.carbs, 1)}g · 脂 ${formatNumber(item.fat, 1)}g
+            </p>
+            ${
+              item.tip
+                ? `<p class="text-sm text-amber-700 dark:text-amber-300 mt-1 leading-snug">🫧 ${escapeHtml(item.tip)}</p>`
+                : ''
+            }
+          </div>
+        </label>
+      `
+      )
+      .join('');
+
+    const checked = pendingBatchItems.filter((it) => it.checked);
+    const sumCal = checked.reduce((s, it) => s + (Number(it.calories) || 0), 0);
+    const sumProt = checked.reduce((s, it) => s + (Number(it.protein) || 0), 0);
+
+    totalsBar.innerHTML = `
+      <span>已勾選 ${checked.length} 項</span>
+      <span class="text-emerald-600 dark:text-emerald-400">${formatNumber(sumCal)} kcal · 蛋 ${formatNumber(sumProt, 1)}g</span>
+    `;
+
+    commitBtn.disabled = checked.length === 0;
+    const catLabel = category === '點心' ? '點心／加餐' : category;
+    commitBtn.textContent = checked.length > 0
+      ? `＋ 全部加入「${catLabel}」（${checked.length} 筆）`
+      : '請至少勾選 1 個項目';
+  }
+
+  async function analyzeBatchMealWithAi() {
+    const inputEl = document.getElementById('mealBatchInput');
+    const batchText = (inputEl.value || '').trim();
+    const mealType = document.getElementById('mealFormCategory').value || '午餐';
+
+    if (!batchText) {
+      showToast('請先輸入整餐餐點內容');
+      inputEl.focus();
+      return;
+    }
+
+    if (!isGasConfigured()) {
+      closeModal('mealModal');
+      showToast('請先至「設定」輸入專屬通關密語');
+      switchTab('settings');
+      const focusTarget = getGasUrl() ? 'inputPasscode' : 'inputGasUrl';
+      document.getElementById(focusTarget).focus();
+      return;
+    }
+
+    const btn = document.getElementById('btnAiAnalyzeBatch');
+    const resultsBox = document.getElementById('mealBatchResults');
+    const tipEl = document.getElementById('mealBatchSummaryTip');
+    const originalHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<span>⏳</span><span>AI 正在拆解整餐細項…</span>';
+
+    try {
+      const presetsHint = state.presets.length
+        ? state.presets
+            .map((f) => `- ${f.name}：${f.calories} kcal（碳${f.carbs}g/蛋${f.protein}g/脂${f.fat}g）`)
+            .join('\n')
+        : '';
+
+      const data = await callGasPost({
+        action: 'analyzeBatch',
+        text: batchText,
+        mealType,
+        presetsHint,
+        model: getGeminiModel()
+      });
+
+      const list = Array.isArray(data.items) ? data.items : [];
+      if (!list.length) {
+        throw new Error('AI 未拆解出食物項目，請補充更明確的餐點內容');
+      }
+
+      pendingBatchItems = list.map((it) => ({
+        name: String(it.name || '未命名食物').trim(),
+        calories: Math.max(0, Math.round(Number(it.calories) || 0)),
+        protein: Math.max(0, Number((Number(it.protein) || 0).toFixed(1))),
+        carbs: Math.max(0, Number((Number(it.carbs) || 0).toFixed(1))),
+        fat: Math.max(0, Number((Number(it.fat) || 0).toFixed(1))),
+        tip: String(it.tip || '').trim(),
+        checked: true
+      }));
+
+      if (data.summary && tipEl) {
+        tipEl.innerHTML = `<strong>💡 整餐小提醒：</strong>${escapeHtml(data.summary)}`;
+        tipEl.classList.remove('hidden');
+      } else if (tipEl) {
+        tipEl.classList.add('hidden');
+      }
+
+      resultsBox.classList.remove('hidden');
+      renderBatchPreviewList();
+      resultsBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      showToast(`✨ 已拆解為 ${pendingBatchItems.length} 筆細項，確認勾選後即可加入`);
+    } catch (err) {
+      console.error('Batch analyze error:', err);
+      resultsBox.classList.remove('hidden');
+      if (tipEl) {
+        tipEl.innerHTML = `⚠️ 拆解失敗：${escapeHtml(err.message)}<br/><span class="text-sm opacity-85">提醒：請確認已在 Google Apps Script 更新部署最新版 Code.gs。</span>`;
+        tipEl.classList.remove('hidden');
+      }
+      pendingBatchItems = [];
+      document.getElementById('mealBatchList').innerHTML = '';
+      document.getElementById('mealBatchTotalsBar').innerHTML = '<span>尚無可加入項目</span><span>0 kcal</span>';
+      document.getElementById('btnCommitBatchMeals').disabled = true;
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = originalHtml;
+    }
+  }
+
+  function commitBatchMeals() {
+    const selected = pendingBatchItems.filter((it) => it.checked);
+    if (!selected.length) {
+      showToast('請至少勾選 1 個項目');
+      return;
+    }
+
+    const targetDate = document.getElementById('mealFormDate').value || selectedDate;
+    const targetCategory = normalizeCategory(document.getElementById('mealFormCategory').value);
+    const nowTime = getCurrentTimeStr();
+    const baseTs = Date.now();
+
+    const addedEntries = selected.map((item, idx) => ({
+      id: generateId('meal'),
+      date: targetDate,
+      time: nowTime,
+      category: targetCategory,
+      name: item.name,
+      calories: Math.max(0, Math.round(Number(item.calories) || 0)),
+      carbs: Math.max(0, Number((Number(item.carbs) || 0).toFixed(1))),
+      protein: Math.max(0, Number((Number(item.protein) || 0).toFixed(1))),
+      fat: Math.max(0, Number((Number(item.fat) || 0).toFixed(1))),
+      hiddenFatRisk: item.tip || '',
+      weightGrams: null,
+      createdAt: baseTs + idx
+    }));
+
+    state.meals.push(...addedEntries);
+    saveState();
+    selectedDate = targetDate;
+    renderOverview();
+    renderAiContextBar();
+
+    // Sync all added items to Google Sheet in one batch upsert
+    syncToSheet({ operation: 'upsert', meals: addedEntries }, { silent: true });
+
+    const catLabel = targetCategory === '點心' ? '點心／加餐' : targetCategory;
+    showToast(`已一次加入 ${addedEntries.length} 筆紀錄至「${catLabel}」`);
+    closeModal('mealModal');
   }
 
   async function estimateMealWithAi() {
@@ -2523,7 +2829,17 @@ ${daySummaries}
       }
     });
 
-    // Meal modal AI estimate & manual fields toggle
+    // Meal modal: dual-mode tabs, single AI estimate, save-and-next, & whole-meal batch split
+    document.getElementById('mealModeTabs').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-meal-mode]');
+      if (!btn) return;
+      setMealModalMode(btn.dataset.mealMode);
+    });
+    document.getElementById('mealFormCategory').addEventListener('change', () => {
+      if (mealModalMode === 'batch' && pendingBatchItems.length > 0) {
+        renderBatchPreviewList();
+      }
+    });
     document.getElementById('btnAiEstimateMeal').addEventListener('click', estimateMealWithAi);
     document.getElementById('btnToggleNutritionFields').addEventListener('click', () => {
       const fieldsEl = document.getElementById('mealNutritionFields');
@@ -2533,58 +2849,35 @@ ${daySummaries}
         document.getElementById('mealFormCalories').focus();
       }
     });
+    document.getElementById('btnSaveAndNext').addEventListener('click', () => {
+      saveSingleMealFromForm({ keepOpenForNext: true });
+    });
 
-    // Meal modal form submit
+    // Batch mode interactions
+    document.getElementById('btnAiAnalyzeBatch').addEventListener('click', analyzeBatchMealWithAi);
+    document.getElementById('mealBatchList').addEventListener('change', (e) => {
+      const cb = e.target.closest('[data-batch-check]');
+      if (!cb) return;
+      const idx = Number(cb.dataset.batchCheck);
+      if (pendingBatchItems[idx]) {
+        pendingBatchItems[idx].checked = cb.checked;
+        renderBatchPreviewList();
+      }
+    });
+    document.getElementById('btnCommitBatchMeals').addEventListener('click', commitBatchMeals);
+
+    // Meal modal form submit (Single mode Save)
     document.getElementById('mealForm').addEventListener('submit', (e) => {
       e.preventDefault();
-      const id = document.getElementById('mealFormId').value;
-      const nameVal = document.getElementById('mealFormName').value.trim();
-      const rawCal = document.getElementById('mealFormCalories').value.trim();
-
-      if (!nameVal) {
-        showToast('請輸入餐點內容');
-        document.getElementById('mealFormName').focus();
-        return;
-      }
-
-      if (rawCal === '') {
-        setMealNutritionFieldsVisible(true);
-        showToast('請先點「✨ AI 自動估算數值」或輸入熱量數字');
-        document.getElementById('mealFormCalories').focus();
-        return;
-      }
-
-      const rawWeightVal = (document.getElementById('mealFormWeight')?.value || '').trim();
-      const weightGrams = rawWeightVal !== '' && Number(rawWeightVal) > 0 ? Math.round(Number(rawWeightVal)) : null;
-
-      const payload = {
-        date: document.getElementById('mealFormDate').value || selectedDate,
-        category: document.getElementById('mealFormCategory').value,
-        name: nameVal,
-        calories: Math.max(0, Math.round(Number(rawCal) || 0)),
-        protein: Math.max(0, Number(document.getElementById('mealFormProtein').value) || 0),
-        carbs: Math.max(0, Number(document.getElementById('mealFormCarbs').value) || 0),
-        fat: Math.max(0, Number(document.getElementById('mealFormFat').value) || 0),
-        hiddenFatRisk: document.getElementById('mealFormHiddenFat').value.trim(),
-        weightGrams
-      };
-
-      if (id) {
-        const idx = state.meals.findIndex((m) => m.id === id);
-        if (idx !== -1) {
-          state.meals[idx] = { ...state.meals[idx], ...payload };
-          saveState();
-          selectedDate = payload.date;
-          renderOverview();
-          showToast('已更新餐點紀錄');
-          syncToSheet({ operation: 'upsert', meal: state.meals[idx] }, { silent: true });
+      if (mealModalMode === 'batch') {
+        if (pendingBatchItems.length > 0) {
+          commitBatchMeals();
+        } else {
+          analyzeBatchMealWithAi();
         }
-      } else {
-        selectedDate = payload.date;
-        addMealRecord(payload);
-        showToast('已新增餐點紀錄');
+        return;
       }
-      closeModal('mealModal');
+      saveSingleMealFromForm({ keepOpenForNext: false });
     });
 
     // Close modals
