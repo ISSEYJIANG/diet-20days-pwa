@@ -17,8 +17,10 @@
  * - APP_PASSCODE   : 您自訂的專屬通關密語（例如：slim20-2026）
  */
 
-const SHEET_MEALS = 'Meals';
-const SHEET_CONFIG = 'Config';
+const SHEET_MEALS_PREFIX = 'Meals_';
+const SHEET_WORKOUTS_PREFIX = 'Workouts_';
+const SHEET_CONFIG_PREFIX = 'Config_';
+const DEFAULT_USER_ID = 'default';
 const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
 
 const ALLOWED_MODELS = [
@@ -44,11 +46,33 @@ const MEAL_HEADERS = [
   'weightGrams'
 ];
 
+const WORKOUT_HEADERS = [
+  'id',
+  'date',
+  'time',
+  'type',
+  'label',
+  'icon',
+  'minutes',
+  'calories',
+  'createdAt',
+  'updatedAt'
+];
+
+function sanitizeUserId_(rawUserId) {
+  const cleaned = String(rawUserId || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_]/g, '')
+    .slice(0, 32);
+  return cleaned || DEFAULT_USER_ID;
+}
+
 // -------------------- HTTP Entry Points --------------------
 
 /**
- * GET: 讀取 Google 試算表歷史飲食紀錄（或 ping 測試連線）
- * 範例：GET <GAS_URL>?passcode=<APP_PASSCODE>&action=records
+ * GET: 讀取指定 userId 的歷史飲食與運動紀錄（或 ping 測試連線）
+ * 範例：GET <GAS_URL>?passcode=<APP_PASSCODE>&userId=wife&action=records
  */
 function doGet(e) {
   try {
@@ -58,15 +82,18 @@ function doGet(e) {
       return jsonResponse_({ ok: false, error: auth.error });
     }
 
+    const userId = sanitizeUserId_(params.userId);
     const action = (params.action || 'records').toLowerCase();
     if (action === 'ping') {
-      return jsonResponse_(buildPingStatus_());
+      return jsonResponse_(buildPingStatus_(userId));
     }
 
-    const data = readAllDataFromSheet_();
+    const data = readAllDataFromSheet_(userId);
     return jsonResponse_({
       ok: true,
+      userId: userId,
       meals: data.meals,
+      activities: data.activities,
       profile: data.profile,
       presets: data.presets,
       serverTime: new Date().toISOString()
@@ -77,7 +104,7 @@ function doGet(e) {
 }
 
 /**
- * POST: 處理 AI 分析 (analyze)、試算表同步 (sync) 與連線測試 (ping)
+ * POST: 處理 AI 分析 (analyze / analyzeBatch / recommend)、分流同步 (sync) 與連線測試 (ping)
  * 前端請使用 Content-Type: text/plain;charset=utf-8 送出 JSON 字串以避開 CORS preflight
  */
 function doPost(e) {
@@ -98,10 +125,11 @@ function doPost(e) {
       return jsonResponse_({ ok: false, error: auth.error });
     }
 
+    const userId = sanitizeUserId_(payload.userId);
     const action = String(payload.action || '').toLowerCase();
 
     if (action === 'ping') {
-      const status = buildPingStatus_();
+      const status = buildPingStatus_(userId);
       if (payload.testGemini) {
         const testRes = callGeminiProxy_({
           model: payload.model,
@@ -148,9 +176,10 @@ function doPost(e) {
     }
 
     if (action === 'sync') {
-      const syncResult = handleSheetSync_(payload);
+      const syncResult = handleSheetSync_(payload, userId);
       return jsonResponse_({
         ok: true,
+        userId: userId,
         ...syncResult,
         serverTime: new Date().toISOString()
       });
@@ -180,17 +209,24 @@ function verifyPasscode_(incomingPasscode) {
   return { ok: true };
 }
 
-function buildPingStatus_() {
+function buildPingStatus_(userId) {
+  const uid = sanitizeUserId_(userId);
   const props = PropertiesService.getScriptProperties();
   const hasGeminiKey = Boolean((props.getProperty('GEMINI_API_KEY') || '').trim());
   const ss = getBoundSpreadsheet_();
-  const mealsSheet = ensureMealsSheet_(ss);
+  const mealsSheet = ensureMealsSheet_(ss, uid);
+  const workoutsSheet = ensureWorkoutsSheet_(ss, uid);
   const mealCount = Math.max(0, mealsSheet.getLastRow() - 1);
+  const workoutCount = Math.max(0, workoutsSheet.getLastRow() - 1);
   return {
     ok: true,
+    userId: uid,
+    mealsSheetName: SHEET_MEALS_PREFIX + uid,
+    workoutsSheetName: SHEET_WORKOUTS_PREFIX + uid,
     hasGeminiKey: hasGeminiKey,
     spreadsheetName: ss.getName(),
     mealCount: mealCount,
+    workoutCount: workoutCount,
     serverTime: new Date().toISOString()
   };
 }
@@ -535,35 +571,36 @@ function getBoundSpreadsheet_() {
   return ss;
 }
 
-function ensureMealsSheet_(ss) {
-  let sheet = ss.getSheetByName(SHEET_MEALS);
+function ensureSheetWithHeaders_(ss, sheetName, headers) {
+  let sheet = ss.getSheetByName(sheetName);
   if (!sheet) {
-    sheet = ss.insertSheet(SHEET_MEALS);
-    sheet.getRange(1, 1, 1, MEAL_HEADERS.length).setValues([MEAL_HEADERS]);
+    sheet = ss.insertSheet(sheetName);
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
     sheet.setFrozenRows(1);
   } else if (sheet.getLastRow() === 0) {
-    sheet.getRange(1, 1, 1, MEAL_HEADERS.length).setValues([MEAL_HEADERS]);
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
     sheet.setFrozenRows(1);
-  } else if (sheet.getLastColumn() < MEAL_HEADERS.length) {
-    // 自動補上新增欄位標題（例如 weightGrams），不影響既有資料欄序
-    const missingCount = MEAL_HEADERS.length - sheet.getLastColumn();
-    const missingHeaders = MEAL_HEADERS.slice(sheet.getLastColumn());
+  } else if (sheet.getLastColumn() < headers.length) {
+    const missingCount = headers.length - sheet.getLastColumn();
+    const missingHeaders = headers.slice(sheet.getLastColumn());
     sheet.getRange(1, sheet.getLastColumn() + 1, 1, missingCount).setValues([missingHeaders]);
   }
   return sheet;
 }
 
-function ensureConfigSheet_(ss) {
-  let sheet = ss.getSheetByName(SHEET_CONFIG);
-  if (!sheet) {
-    sheet = ss.insertSheet(SHEET_CONFIG);
-    sheet.getRange(1, 1, 1, 3).setValues([['key', 'value', 'updatedAt']]);
-    sheet.setFrozenRows(1);
-  } else if (sheet.getLastRow() === 0) {
-    sheet.getRange(1, 1, 1, 3).setValues([['key', 'value', 'updatedAt']]);
-    sheet.setFrozenRows(1);
-  }
-  return sheet;
+function ensureMealsSheet_(ss, userId) {
+  const uid = sanitizeUserId_(userId);
+  return ensureSheetWithHeaders_(ss, SHEET_MEALS_PREFIX + uid, MEAL_HEADERS);
+}
+
+function ensureWorkoutsSheet_(ss, userId) {
+  const uid = sanitizeUserId_(userId);
+  return ensureSheetWithHeaders_(ss, SHEET_WORKOUTS_PREFIX + uid, WORKOUT_HEADERS);
+}
+
+function ensureConfigSheet_(ss, userId) {
+  const uid = sanitizeUserId_(userId);
+  return ensureSheetWithHeaders_(ss, SHEET_CONFIG_PREFIX + uid, ['key', 'value', 'updatedAt']);
 }
 
 function formatCellDate_(val) {
@@ -593,10 +630,28 @@ function mealToRow_(meal) {
   ];
 }
 
-function readAllDataFromSheet_() {
+function workoutToRow_(act) {
+  const nowIso = new Date().toISOString();
+  return [
+    String(act.id || ''),
+    String(act.date || ''),
+    String(act.time || ''),
+    String(act.type || 'other'),
+    String(act.label || '其他運動'),
+    String(act.icon || '🏃'),
+    Number(act.minutes) || 0,
+    Number(act.calories) || 0,
+    Number(act.createdAt) || Date.now(),
+    nowIso
+  ];
+}
+
+function readAllDataFromSheet_(userId) {
+  const uid = sanitizeUserId_(userId);
   const ss = getBoundSpreadsheet_();
-  const mealsSheet = ensureMealsSheet_(ss);
-  const configSheet = ensureConfigSheet_(ss);
+  const mealsSheet = ensureMealsSheet_(ss, uid);
+  const workoutsSheet = ensureWorkoutsSheet_(ss, uid);
+  const configSheet = ensureConfigSheet_(ss, uid);
 
   const meals = [];
   const lastMealRow = mealsSheet.getLastRow();
@@ -623,6 +678,27 @@ function readAllDataFromSheet_() {
     }
   }
 
+  const activities = [];
+  const lastWorkoutRow = workoutsSheet.getLastRow();
+  if (lastWorkoutRow > 1) {
+    const wRows = workoutsSheet.getRange(2, 1, lastWorkoutRow - 1, WORKOUT_HEADERS.length).getValues();
+    for (let i = 0; i < wRows.length; i++) {
+      const r = wRows[i];
+      if (!r[0] && !r[4]) continue;
+      activities.push({
+        id: String(r[0]),
+        date: formatCellDate_(r[1]),
+        time: String(r[2] || ''),
+        type: String(r[3] || 'other'),
+        label: String(r[4] || '其他運動'),
+        icon: String(r[5] || '🏃'),
+        minutes: Number(r[6]) || 0,
+        calories: Number(r[7]) || 0,
+        createdAt: Number(r[8]) || Date.now()
+      });
+    }
+  }
+
   let profile = null;
   let presets = null;
   const lastCfgRow = configSheet.getLastRow();
@@ -639,7 +715,7 @@ function readAllDataFromSheet_() {
     }
   }
 
-  return { meals: meals, profile: profile, presets: presets };
+  return { meals: meals, activities: activities, profile: profile, presets: presets };
 }
 
 function upsertConfigKey_(configSheet, key, objValue) {
@@ -658,17 +734,19 @@ function upsertConfigKey_(configSheet, key, objValue) {
   configSheet.appendRow([key, jsonStr, nowIso]);
 }
 
-function handleSheetSync_(payload) {
+function handleSheetSync_(payload, userId) {
+  const uid = sanitizeUserId_(userId);
   const lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
     const ss = getBoundSpreadsheet_();
-    const mealsSheet = ensureMealsSheet_(ss);
-    const configSheet = ensureConfigSheet_(ss);
+    const mealsSheet = ensureMealsSheet_(ss, uid);
+    const workoutsSheet = ensureWorkoutsSheet_(ss, uid);
+    const configSheet = ensureConfigSheet_(ss, uid);
 
     const operation = String(payload.operation || 'upsert').toLowerCase();
 
-    // 同步個人目標與常吃基準庫（如有帶入）
+    // 同步該使用者的個人目標與常吃基準庫（如有帶入）
     if (payload.profile && typeof payload.profile === 'object') {
       upsertConfigKey_(configSheet, 'profile', payload.profile);
     }
@@ -689,10 +767,48 @@ function handleSheetSync_(payload) {
           }
         }
       }
-      return { operation: 'delete', deletedId: targetId };
+      return { operation: 'delete', deletedId: targetId, sheet: SHEET_MEALS_PREFIX + uid };
     }
 
-    // 2. 整批覆寫（用於 JSON 匯入、清空紀錄或初次將本機紀錄全量推送至雲端）
+    // 2. 新增或更新單筆運動紀錄
+    if (operation === 'upsert_workout' && payload.activity && payload.activity.id) {
+      const act = payload.activity;
+      const rowValues = workoutToRow_(act);
+      const lastRow = workoutsSheet.getLastRow();
+      let updated = false;
+      if (lastRow > 1) {
+        const ids = workoutsSheet.getRange(2, 1, lastRow - 1, 1).getValues();
+        for (let i = 0; i < ids.length; i++) {
+          if (String(ids[i][0]).trim() === String(act.id)) {
+            workoutsSheet.getRange(i + 2, 1, 1, WORKOUT_HEADERS.length).setValues([rowValues]);
+            updated = true;
+            break;
+          }
+        }
+      }
+      if (!updated) {
+        workoutsSheet.appendRow(rowValues);
+      }
+      return { operation: 'upsert_workout', syncedCount: 1, sheet: SHEET_WORKOUTS_PREFIX + uid };
+    }
+
+    // 3. 刪除單筆運動紀錄
+    if (operation === 'delete_workout' && payload.activityId) {
+      const targetId = String(payload.activityId);
+      const lastRow = workoutsSheet.getLastRow();
+      if (lastRow > 1) {
+        const ids = workoutsSheet.getRange(2, 1, lastRow - 1, 1).getValues();
+        for (let i = ids.length - 1; i >= 0; i--) {
+          if (String(ids[i][0]) === targetId) {
+            workoutsSheet.deleteRow(i + 2);
+            break;
+          }
+        }
+      }
+      return { operation: 'delete_workout', deletedId: targetId, sheet: SHEET_WORKOUTS_PREFIX + uid };
+    }
+
+    // 4. 整批覆寫（用於 JSON 匯入、清空紀錄或將本機紀錄全量推送至該分流分頁）
     if (operation === 'replace_all' && Array.isArray(payload.meals)) {
       const lastRow = mealsSheet.getLastRow();
       if (lastRow > 1) {
@@ -702,15 +818,29 @@ function handleSheetSync_(payload) {
         const rows = payload.meals.map(mealToRow_);
         mealsSheet.getRange(2, 1, rows.length, MEAL_HEADERS.length).setValues(rows);
       }
-      return { operation: 'replace_all', syncedCount: payload.meals.length };
+      if (Array.isArray(payload.activities)) {
+        const lastWRow = workoutsSheet.getLastRow();
+        if (lastWRow > 1) {
+          workoutsSheet.getRange(2, 1, lastWRow - 1, WORKOUT_HEADERS.length).clearContent();
+        }
+        if (payload.activities.length > 0) {
+          const wRows = payload.activities.map(workoutToRow_);
+          workoutsSheet.getRange(2, 1, wRows.length, WORKOUT_HEADERS.length).setValues(wRows);
+        }
+      }
+      return {
+        operation: 'replace_all',
+        syncedCount: payload.meals.length,
+        sheet: SHEET_MEALS_PREFIX + uid
+      };
     }
 
-    // 3. 僅更新設定（profile / presets）
+    // 5. 僅更新設定（profile / presets）
     if (operation === 'config_only') {
-      return { operation: 'config_only' };
+      return { operation: 'config_only', sheet: SHEET_CONFIG_PREFIX + uid };
     }
 
-    // 4. 預設：新增或更新單筆／多筆餐點（upsert）
+    // 6. 預設：新增或更新單筆／多筆餐點（upsert）
     const incomingMeals = Array.isArray(payload.meals)
       ? payload.meals
       : payload.meal
@@ -747,7 +877,7 @@ function handleSheetSync_(payload) {
       }
     }
 
-    return { operation: 'upsert', syncedCount: incomingMeals.length };
+    return { operation: 'upsert', syncedCount: incomingMeals.length, sheet: SHEET_MEALS_PREFIX + uid };
   } finally {
     lock.releaseLock();
   }

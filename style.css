@@ -329,6 +329,43 @@ textarea {
   box-shadow: none;
 }
 
+/* User Partition Quick-Select Buttons (>= 15px) */
+.uid-pill {
+  min-height: 42px;
+  padding: 0.45rem 0.4rem;
+  border-radius: 0.85rem;
+  border: 1.5px solid #e2e8f0;
+  background-color: #f8fafc;
+  color: #475569;
+  font-size: 15px;
+  font-weight: 700;
+  text-align: center;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.dark .uid-pill {
+  border-color: #243242;
+  background-color: #0e151d;
+  color: #cbd5e1;
+}
+
+.uid-pill:active {
+  transform: scale(0.96);
+}
+
+.uid-pill.active-uid {
+  border-color: #10b981;
+  background-color: rgba(16, 185, 129, 0.14);
+  color: #047857;
+}
+
+.dark .uid-pill.active-uid {
+  border-color: #34d399;
+  background-color: rgba(52, 211, 153, 0.2);
+  color: #6ee7b7;
+}
+
 /* Chat Bubbles */
 .chat-bubble-user {
   background: linear-gradient(135deg, #10b981, #059669);

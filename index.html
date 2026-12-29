@@ -114,6 +114,14 @@
       <!-- ==================== TAB 1: OVERVIEW (總覽) ==================== -->
       <section id="view-overview" class="tab-view space-y-4">
 
+        <!-- Subtle Active Partition Identity Pill -->
+        <div id="overviewUserStrip" class="flex items-center justify-between gap-2 px-1">
+          <span id="headerUserBadge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-semibold bg-white dark:bg-[#141D26] border border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-300">
+            <span>👤</span><span>目前分流：預設</span>
+          </span>
+          <span id="overviewSyncMeta" class="text-sm text-slate-400 dark:text-slate-500 truncate"></span>
+        </div>
+
         <!-- Dismissible iOS Add-to-Home-Screen Tip -->
         <div id="iosInstallBanner" class="hidden rounded-2xl bg-emerald-50/90 dark:bg-emerald-950/50 border border-emerald-200/80 dark:border-emerald-800/60 p-4 flex items-start gap-3">
           <div class="text-xl leading-none mt-0.5">📱</div>
@@ -565,15 +573,30 @@
           </div>
 
           <!-- Locked Clean Status Card (Default when configured) -->
-          <div id="gasLockedStatus" class="hidden rounded-xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200/70 dark:border-emerald-800/60 px-3.5 py-3 flex items-center justify-between gap-2">
-            <div class="min-w-0">
-              <p class="text-[15px] font-bold text-emerald-800 dark:text-emerald-200">🟢 雲端連線正常（已鎖定防誤觸）</p>
-              <p id="gasLockedModelHint" class="text-sm text-emerald-700/85 dark:text-emerald-300/85 mt-0.5 truncate">AI 模型：gemini-2.5-flash</p>
-            </div>
+          <div id="gasLockedStatus" class="hidden rounded-xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200/70 dark:border-emerald-800/60 px-3.5 py-3 space-y-1">
+            <p class="text-[15px] font-bold text-emerald-800 dark:text-emerald-200">🟢 雲端連線正常（已鎖定防誤觸）</p>
+            <p id="gasLockedUserHint" class="text-[15px] font-semibold text-emerald-900 dark:text-emerald-100">👤 目前分流：預設（default）</p>
+            <p id="gasLockedModelHint" class="text-sm text-emerald-700/85 dark:text-emerald-300/85 truncate">AI 模型：gemini-2.5-flash</p>
           </div>
 
           <!-- Collapsible Sensitive Config Inputs (Auto-expanded on first setup, locked once configured) -->
           <div id="gasConfigFields" class="space-y-3">
+            <!-- User Partition ID Selector -->
+            <div class="space-y-2">
+              <label for="inputUserId" class="block text-sm font-semibold text-slate-600 dark:text-slate-300">👤 使用者代號（分流帳號）</label>
+              <div id="userIdPresetGroup" class="grid grid-cols-3 gap-2">
+                <button type="button" data-preset-uid="octavio" class="uid-pill">OCTAVIO</button>
+                <button type="button" data-preset-uid="wife" class="uid-pill">老婆</button>
+                <button type="button" data-preset-uid="test" class="uid-pill">測試區</button>
+              </div>
+              <input id="inputUserId" type="text" autocomplete="off" spellcheck="false"
+                placeholder="英數字或底線，例如 wife、octavio、test"
+                class="form-input" />
+              <p class="text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
+                自動對應獨立試算表分頁（<code class="text-sm px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800">Meals_代號</code> 與 <code class="text-sm px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800">Workouts_代號</code>），測試與正式紀錄完全隔離。
+              </p>
+            </div>
+
             <div>
               <label for="inputGasUrl" class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-1">Google Apps Script 網頁應用程式網址（GAS URL）</label>
               <input id="inputGasUrl" type="url" autocomplete="off" spellcheck="false"

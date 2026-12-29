@@ -9,13 +9,22 @@
   // -------------------- Constants & Storage Keys --------------------
   const STORAGE_KEYS = {
     STATE: 'slim20_state_v1',
+    STATE_PREFIX: 'slim20_state_v1_',
     GAS_URL: 'slim20_gas_url',
     PASSCODE: 'slim20_gas_passcode',
+    USER_ID: 'slim20_user_id',
     MODEL: 'slim20_gemini_model',
     CHAT: 'slim20_chat_v1',
     THEME: 'slim20_theme',
     IOS_BANNER: 'slim20_ios_banner_dismissed',
     LEGACY_API_KEY: 'slim20_gemini_key'
+  };
+
+  const USER_PRESET_LABELS = {
+    octavio: 'OCTAVIO',
+    wife: '老婆',
+    test: '測試區',
+    default: '預設'
   };
 
   const CATEGORIES = [
@@ -168,9 +177,36 @@
   let toastTimer = null;
 
   // -------------------- Persistence & GAS Config Helpers --------------------
-  function loadState() {
+  function sanitizeUserId(raw) {
+    const cleaned = String(raw || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_]/g, '')
+      .slice(0, 32);
+    return cleaned || 'default';
+  }
+
+  function getUserId() {
+    return sanitizeUserId(localStorage.getItem(STORAGE_KEYS.USER_ID));
+  }
+
+  function getUserDisplayLabel(uid = getUserId()) {
+    const clean = sanitizeUserId(uid);
+    return USER_PRESET_LABELS[clean] || clean;
+  }
+
+  function getStateStorageKey(uid = getUserId()) {
+    return `${STORAGE_KEYS.STATE_PREFIX}${sanitizeUserId(uid)}`;
+  }
+
+  function loadState(uid = getUserId()) {
     try {
-      const raw = localStorage.getItem(STORAGE_KEYS.STATE);
+      const cleanUid = sanitizeUserId(uid);
+      let raw = localStorage.getItem(getStateStorageKey(cleanUid));
+      // One-time seamless fallback for legacy single-user cache on default partition
+      if (!raw && cleanUid === 'default') {
+        raw = localStorage.getItem(STORAGE_KEYS.STATE);
+      }
       if (!raw) return getDefaultState();
       const parsed = JSON.parse(raw);
       const defaults = getDefaultState();
@@ -189,7 +225,7 @@
 
   function saveState() {
     try {
-      localStorage.setItem(STORAGE_KEYS.STATE, JSON.stringify(state));
+      localStorage.setItem(getStateStorageKey(getUserId()), JSON.stringify(state));
     } catch (err) {
       console.error('Failed to save state:', err);
       showToast('本機儲存空間不足，建議匯出備份後清理舊對話');
@@ -257,6 +293,7 @@
   async function callGasPost(payload, customConfig = null) {
     const gasUrl = (customConfig?.gasUrl ?? getGasUrl()).trim();
     const passcode = (customConfig?.passcode ?? getPasscode()).trim();
+    const userId = sanitizeUserId(customConfig?.userId ?? getUserId());
 
     if (!gasUrl || !passcode) {
       throw new Error('尚未設定 GAS 網址或專屬通關密語');
@@ -266,7 +303,7 @@
     const res = await fetch(gasUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ ...payload, passcode }),
+      body: JSON.stringify({ ...payload, passcode, userId }),
       redirect: 'follow'
     });
 
@@ -287,13 +324,14 @@
   async function callGasGet(action = 'records', customConfig = null) {
     const gasUrl = (customConfig?.gasUrl ?? getGasUrl()).trim();
     const passcode = (customConfig?.passcode ?? getPasscode()).trim();
+    const userId = sanitizeUserId(customConfig?.userId ?? getUserId());
 
     if (!gasUrl || !passcode) {
       throw new Error('尚未設定 GAS 網址或專屬通關密語');
     }
 
     const sep = gasUrl.includes('?') ? '&' : '?';
-    const url = `${gasUrl}${sep}action=${encodeURIComponent(action)}&passcode=${encodeURIComponent(passcode)}`;
+    const url = `${gasUrl}${sep}action=${encodeURIComponent(action)}&passcode=${encodeURIComponent(passcode)}&userId=${encodeURIComponent(userId)}`;
 
     const res = await fetch(url, {
       method: 'GET',
@@ -394,6 +432,20 @@
         }));
       }
 
+      if (Array.isArray(data.activities)) {
+        state.activities = data.activities.map((a) => ({
+          id: String(a.id || generateId('act')),
+          date: String(a.date || getLocalDateStr()),
+          time: String(a.time || ''),
+          type: String(a.type || 'other'),
+          label: String(a.label || '其他運動'),
+          icon: String(a.icon || '🏃'),
+          minutes: Math.max(0, Number(a.minutes) || 0),
+          calories: Math.max(0, Math.round(Number(a.calories) || 0)),
+          createdAt: Number(a.createdAt) || Date.now()
+        }));
+      }
+
       if (data.profile && typeof data.profile === 'object') {
         state.profile = { ...defaults.profile, ...data.profile };
       }
@@ -411,7 +463,7 @@
       if (activeTab === 'analytics') renderAnalytics();
       if (activeTab === 'settings') renderSettings();
 
-      if (!silent) showToast(`已從試算表同步 ${state.meals.length} 筆紀錄`);
+      if (!silent) showToast(`已同步「${getUserDisplayLabel()}」${state.meals.length} 筆紀錄`);
       return true;
     } catch (err) {
       console.warn('Pull from sheet failed (using local cache):', err);
@@ -615,6 +667,24 @@
   function renderHeader() {
     const dayBadge = document.getElementById('headerDayBadge');
     if (dayBadge) dayBadge.textContent = getJourneyDayNumber();
+
+    const uid = getUserId();
+    const label = getUserDisplayLabel(uid);
+    const userBadge = document.getElementById('headerUserBadge');
+    const syncMeta = document.getElementById('overviewSyncMeta');
+
+    if (userBadge) {
+      const isTest = uid === 'test';
+      userBadge.innerHTML = isTest
+        ? `<span>🧪</span><span>目前分流：${escapeHtml(label)}</span>`
+        : `<span>👤</span><span>目前分流：${escapeHtml(label)}</span>`;
+      userBadge.className = isTest
+        ? 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-bold bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800/70 text-amber-700 dark:text-amber-300'
+        : 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-semibold bg-white dark:bg-[#141D26] border border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-300';
+    }
+    if (syncMeta) {
+      syncMeta.textContent = `Meals_${uid}`;
+    }
   }
 
   function renderOverview() {
@@ -807,6 +877,7 @@
     saveState();
     // NOTE: Strictly NEVER modifies calorieLimit, consumedCalories, or remainingCalories!
     renderTodayActivityCard();
+    syncToSheet({ operation: 'upsert_workout', activity: entry }, { silent: true });
     showToast(`已紀錄「${info.label} ${minutes}分」（參考消耗 +${kcal} kcal，不回補額度）`);
   }
 
@@ -814,6 +885,7 @@
     state.activities = (state.activities || []).filter((a) => a.id !== id);
     saveState();
     renderTodayActivityCard();
+    syncToSheet({ operation: 'delete_workout', activityId: id }, { silent: true });
     showToast('已刪除該筆活動紀錄');
   }
 
@@ -2487,12 +2559,23 @@ ${daySummaries}
   }
 
   // -------------------- Settings & Preset Library --------------------
+  function updateUserIdPresetButtons(currentInputVal) {
+    const clean = sanitizeUserId(currentInputVal);
+    document.querySelectorAll('#userIdPresetGroup .uid-pill').forEach((btn) => {
+      btn.classList.toggle('active-uid', btn.dataset.presetUid === clean);
+    });
+  }
+
   function renderSettings() {
     const gasUrl = getGasUrl();
     const passcode = getPasscode();
+    const userId = getUserId();
+    const userLabel = getUserDisplayLabel(userId);
     const model = getGeminiModel();
     const configured = Boolean(gasUrl && passcode);
 
+    document.getElementById('inputUserId').value = userId;
+    updateUserIdPresetButtons(userId);
     document.getElementById('inputGasUrl').value = gasUrl;
     document.getElementById('inputPasscode').value = passcode;
     document.getElementById('selectGeminiModel').value = model;
@@ -2502,17 +2585,23 @@ ${daySummaries}
     const lockBtn = document.getElementById('btnLockGasSettings');
     const lockedStatus = document.getElementById('gasLockedStatus');
     const configFields = document.getElementById('gasConfigFields');
+    const userHint = document.getElementById('gasLockedUserHint');
     const modelHint = document.getElementById('gasLockedModelHint');
 
     if (configured) {
-      // Configured: collapse sensitive inputs by default unless user explicitly unlocked
+      // Configured: collapse sensitive inputs & userId switcher by default unless user explicitly unlocked
       badge.classList.add('hidden');
       const isLocked = !isGasSettingsUnlocked;
       lockedStatus.classList.toggle('hidden', !isLocked);
       configFields.classList.toggle('hidden', isLocked);
       unlockBtn.classList.toggle('hidden', !isLocked);
       lockBtn.classList.toggle('hidden', isLocked);
-      if (modelHint) modelHint.textContent = `AI 模型：${model}`;
+      if (userHint) {
+        userHint.textContent = `👤 目前分流：${userLabel}（${userId}）`;
+      }
+      if (modelHint) {
+        modelHint.textContent = `工作表：Meals_${userId} · AI 模型：${model}`;
+      }
     } else {
       // First-time / unconfigured: always auto-expand inputs
       isGasSettingsUnlocked = false;
@@ -2593,6 +2682,8 @@ ${daySummaries}
   }
 
   async function testGasConnection() {
+    const rawUserId = document.getElementById('inputUserId').value;
+    const userId = sanitizeUserId(rawUserId);
     const gasUrl = document.getElementById('inputGasUrl').value.trim();
     const passcode = document.getElementById('inputPasscode').value.trim();
     const model = document.getElementById('selectGeminiModel').value;
@@ -2614,20 +2705,29 @@ ${daySummaries}
     try {
       const data = await callGasPost(
         { action: 'ping', testGemini: true, model },
-        { gasUrl, passcode }
+        { gasUrl, passcode, userId }
       );
       const latency = Math.round(performance.now() - startMs);
 
+      const prevUserId = getUserId();
+      localStorage.setItem(STORAGE_KEYS.USER_ID, userId);
       localStorage.setItem(STORAGE_KEYS.GAS_URL, gasUrl);
       localStorage.setItem(STORAGE_KEYS.PASSCODE, passcode);
       localStorage.setItem(STORAGE_KEYS.MODEL, model);
+
+      if (prevUserId !== userId) {
+        state = loadState(userId);
+      }
+
       isGasSettingsUnlocked = false;
       document.getElementById('inputPasscode').type = 'password';
       renderSettings();
+      renderOverview();
       renderAiContextBar();
 
+      const sheetTag = data.mealsSheetName || `Meals_${userId}`;
       resultEl.className = 'rounded-xl p-3.5 text-sm leading-relaxed bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800';
-      resultEl.textContent = `✅ 連線成功（${latency} ms）！已綁定試算表「${data.spreadsheetName}」（現有 ${data.mealCount} 筆紀錄），後端 Gemini (${data.model || model}) 回覆：「${data.geminiReply || '正常'}」，已自動儲存連線設定。`;
+      resultEl.textContent = `✅ 連線成功（${latency} ms）！分流帳號：${getUserDisplayLabel(userId)}（工作表 ${sheetTag}，現有 ${data.mealCount} 筆紀錄），後端 Gemini (${data.model || model}) 回覆：「${data.geminiReply || '正常'}」，已自動鎖定儲存。`;
       resultEl.classList.remove('hidden');
 
       // Pull latest sheet records right after verified connection
@@ -2693,6 +2793,7 @@ ${daySummaries}
           {
             operation: 'replace_all',
             meals: state.meals,
+            activities: state.activities || [],
             profile: state.profile,
             presets: state.presets
           },
@@ -3071,9 +3172,19 @@ ${daySummaries}
       }
     });
 
-    // Settings: GAS Proxy & Cloud Sync
+    // Settings: GAS Proxy, User Partition & Cloud Sync
+    document.getElementById('userIdPresetGroup').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-preset-uid]');
+      if (!btn) return;
+      const uid = btn.dataset.presetUid;
+      document.getElementById('inputUserId').value = uid;
+      updateUserIdPresetButtons(uid);
+    });
+    document.getElementById('inputUserId').addEventListener('input', (e) => {
+      updateUserIdPresetButtons(e.target.value);
+    });
     document.getElementById('btnUnlockGasSettings').addEventListener('click', () => {
-      if (!confirm('確定要解鎖並修改連線設定嗎？')) return;
+      if (!confirm('確定要解鎖並修改連線設定與分流帳號嗎？')) return;
       isGasSettingsUnlocked = true;
       renderSettings();
     });
@@ -3087,9 +3198,13 @@ ${daySummaries}
       inp.type = inp.type === 'password' ? 'text' : 'password';
     });
     document.getElementById('btnSaveGas').addEventListener('click', async () => {
+      const prevUserId = getUserId();
+      const userId = sanitizeUserId(document.getElementById('inputUserId').value);
       const gasUrl = document.getElementById('inputGasUrl').value.trim();
       const passcode = document.getElementById('inputPasscode').value.trim();
       const model = document.getElementById('selectGeminiModel').value;
+
+      localStorage.setItem(STORAGE_KEYS.USER_ID, userId);
 
       if (gasUrl) localStorage.setItem(STORAGE_KEYS.GAS_URL, gasUrl);
       else localStorage.removeItem(STORAGE_KEYS.GAS_URL);
@@ -3098,11 +3213,17 @@ ${daySummaries}
       else localStorage.removeItem(STORAGE_KEYS.PASSCODE);
 
       localStorage.setItem(STORAGE_KEYS.MODEL, model);
+
+      if (prevUserId !== userId) {
+        state = loadState(userId);
+      }
+
       isGasSettingsUnlocked = false;
       document.getElementById('inputPasscode').type = 'password';
       renderSettings();
+      renderOverview();
       renderAiContextBar();
-      showToast('已儲存雲端中轉站設定');
+      showToast(`已儲存連線設定（目前分流：${getUserDisplayLabel(userId)}）`);
 
       const effectiveGasUrl = gasUrl || DEFAULT_GAS_URL;
       if (effectiveGasUrl && passcode) {
@@ -3118,11 +3239,13 @@ ${daySummaries}
         showToast('請先設定 GAS 網址與通關密語');
         return;
       }
-      if (!confirm(`確定要以目前本機的 ${state.meals.length} 筆紀錄覆寫 Google 試算表嗎？`)) return;
+      const uid = getUserId();
+      if (!confirm(`確定要以本機「${getUserDisplayLabel(uid)}」的 ${state.meals.length} 筆餐點與 ${(state.activities || []).length} 筆運動紀錄，覆寫試算表分頁 Meals_${uid} 嗎？`)) return;
       await syncToSheet(
         {
           operation: 'replace_all',
           meals: state.meals,
+          activities: state.activities || [],
           profile: state.profile,
           presets: state.presets
         },
@@ -3232,7 +3355,8 @@ ${daySummaries}
       importBackupJson(e.target.files?.[0]);
     });
     document.getElementById('btnResetMeals').addEventListener('click', async () => {
-      if (!confirm('確定要清空所有飲食紀錄（並同步清空試算表餐點紀錄）嗎？建議先匯出 JSON 備份。')) return;
+      const uid = getUserId();
+      if (!confirm(`確定要清空目前分流「${getUserDisplayLabel(uid)}」（Meals_${uid}）的所有飲食紀錄嗎？建議先匯出 JSON 備份。`)) return;
       state.meals = [];
       state.lastReport = null;
       saveState();
