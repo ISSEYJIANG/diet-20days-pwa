@@ -381,6 +381,20 @@
             <input id="galleryInput" type="file" accept="image/*" class="hidden" />
           </div>
 
+          <!-- Meal Category Quick-Select Capsules (Auto-preselected by local time) -->
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-sm font-semibold text-slate-600 dark:text-slate-300">🍽️ 歸類餐別</span>
+              <span id="chatMealTypeHint" class="text-sm font-semibold text-emerald-600 dark:text-emerald-400">依目前時間預選</span>
+            </div>
+            <div id="chatMealTypeGroup" class="grid grid-cols-4 gap-1.5">
+              <button type="button" data-chat-meal-type="早餐" class="chat-meal-pill">早餐</button>
+              <button type="button" data-chat-meal-type="午餐" class="chat-meal-pill">午餐</button>
+              <button type="button" data-chat-meal-type="晚餐" class="chat-meal-pill">晚餐</button>
+              <button type="button" data-chat-meal-type="點心" class="chat-meal-pill">點心</button>
+            </div>
+          </div>
+
           <!-- Optional Scale Weight Input (Grams) -->
           <div class="flex items-center gap-2">
             <label for="chatWeightInput" class="text-sm font-semibold text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0">

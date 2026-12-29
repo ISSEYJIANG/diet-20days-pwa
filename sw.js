@@ -1,4 +1,4 @@
-const CACHE_NAME = 'slim20-pwa-v2.0.9';
+const CACHE_NAME = 'slim20-pwa-v2.0.10';
 const CORE_ASSETS = [
   './',
   './index.html',

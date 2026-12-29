@@ -162,6 +162,8 @@
   let pendingActivityType = null;
   let mealModalMode = 'single';
   let pendingBatchItems = [];
+  let selectedChatMealType = '午餐';
+  let chatMealTypeManuallySet = false;
   let charts = { trend: null, macro: null, category: null };
   let toastTimer = null;
 
@@ -312,7 +314,7 @@
     return data;
   }
 
-  async function callGeminiViaGas({ model, systemPrompt, contents, text, imageBase64, imageMime, weightGrams = null, temperature = 0.35 }) {
+  async function callGeminiViaGas({ model, systemPrompt, contents, text, imageBase64, imageMime, weightGrams = null, mealType = null, temperature = 0.35 }) {
     const data = await callGasPost({
       action: 'analyze',
       model: model || getGeminiModel(),
@@ -321,6 +323,7 @@
       text,
       imageBase64,
       imageMime,
+      mealType: mealType || null,
       weightGrams: Number(weightGrams) > 0 ? Math.round(Number(weightGrams)) : null,
       temperature
     });
@@ -591,6 +594,10 @@
     if (tabName === 'overview') {
       renderOverview();
     } else if (tabName === 'ai') {
+      if (!chatMealTypeManuallySet) {
+        selectedChatMealType = guessCategoryByTime();
+      }
+      renderChatMealTypeSelector();
       renderAiContextBar();
       renderChatMessages();
     } else if (tabName === 'analytics') {
@@ -1383,11 +1390,26 @@
   }
 
   function guessCategoryByTime() {
-    const h = new Date().getHours();
-    if (h >= 5 && h < 11) return '早餐';
-    if (h >= 11 && h < 15) return '午餐';
-    if (h >= 17 && h < 21) return '晚餐';
-    return '點心';
+    const now = new Date();
+    const totalMins = now.getHours() * 60 + now.getMinutes();
+    if (totalMins < 10 * 60 + 30) return '早餐'; // 10:30 前
+    if (totalMins < 14 * 60 + 30) return '午餐'; // 10:30 - 14:30
+    if (totalMins < 17 * 60) return '點心';      // 14:30 - 17:00
+    return '晚餐';                               // 17:00 後
+  }
+
+  function renderChatMealTypeSelector() {
+    const group = document.getElementById('chatMealTypeGroup');
+    const hint = document.getElementById('chatMealTypeHint');
+    if (!group) return;
+    group.querySelectorAll('.chat-meal-pill').forEach((btn) => {
+      btn.classList.toggle('active-chat-meal', btn.dataset.chatMealType === selectedChatMealType);
+    });
+    if (hint) {
+      hint.textContent = chatMealTypeManuallySet
+        ? `將記錄至：${selectedChatMealType}`
+        : `依時間預選：${selectedChatMealType}`;
+    }
   }
 
   // -------------------- AI Proactive Next-Meal Recommendation --------------------
@@ -1669,7 +1691,11 @@
       document.getElementById('imagePreviewThumb').src = pendingImage.previewUrl;
       document.getElementById('imageCompressInfo').textContent = pendingImage.infoText;
       document.getElementById('imagePreviewBar').classList.remove('hidden');
-      showToast('照片已就緒，可點擊傳送分析');
+      if (!chatMealTypeManuallySet) {
+        selectedChatMealType = guessCategoryByTime();
+      }
+      renderChatMealTypeSelector();
+      showToast(`照片已就緒（目前歸類：${selectedChatMealType}），可直接傳送或切換餐別`);
     } catch (err) {
       console.error(err);
       showToast('照片處理失敗，請重新選取');
@@ -1835,8 +1861,11 @@ ${presetsSummary}
                     : ''
                 }
                 ${
-                  Number(msg.weightGrams) > 0
-                    ? `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/20 text-white text-sm font-bold tabular-nums">⚖️ 實秤 ${Math.round(Number(msg.weightGrams))}g</span>`
+                  msg.mealType || Number(msg.weightGrams) > 0
+                    ? `<div class="flex items-center gap-1.5 flex-wrap">
+                        ${msg.mealType ? `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/20 text-white text-sm font-bold">🍽️ ${escapeHtml(msg.mealType)}</span>` : ''}
+                        ${Number(msg.weightGrams) > 0 ? `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/20 text-white text-sm font-bold tabular-nums">⚖️ 實秤 ${Math.round(Number(msg.weightGrams))}g</span>` : ''}
+                      </div>`
                     : ''
                 }
                 ${msg.text ? `<p class="text-base leading-relaxed whitespace-pre-wrap">${escapeHtml(msg.text)}</p>` : ''}
@@ -1858,9 +1887,10 @@ ${presetsSummary}
                         <div class="flex items-start justify-between gap-2">
                           <div class="min-w-0">
                             <p class="text-base font-bold text-slate-900 dark:text-white leading-snug">${escapeHtml(m.name)}${Number(m.weightGrams) > 0 ? ` <span class="text-sm font-semibold text-emerald-700 dark:text-emerald-300 tabular-nums">(⚖️ ${Math.round(Number(m.weightGrams))}g)</span>` : ''}</p>
-                            <div class="flex items-center gap-1.5 mt-1.5">
+                            <div class="flex items-center gap-1.5 flex-wrap mt-2">
+                              <span class="text-[15px] font-semibold text-slate-600 dark:text-slate-300 whitespace-nowrap">將記錄至：</span>
                               <select data-ai-cat-msg="${msgIdx}" data-ai-cat-meal="${mealIdx}"
-                                class="text-[16px] font-semibold rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-slate-700 dark:text-slate-200">
+                                class="text-[16px] font-bold rounded-xl bg-white dark:bg-slate-800 border border-emerald-300/90 dark:border-emerald-700/80 px-2.5 py-1 text-emerald-700 dark:text-emerald-300">
                                 ${optionsHtml}
                               </select>
                             </div>
@@ -1892,7 +1922,7 @@ ${presetsSummary}
                                 ? 'bg-slate-200 dark:bg-slate-800 text-emerald-700 dark:text-emerald-400'
                                 : 'bg-emerald-500 hover:bg-emerald-600 text-white shadow-sm shadow-emerald-500/20'
                             }">
-                            ${m.added ? '✓ 已加入（再加一份）' : '＋ 一鍵加入紀錄'}
+                            ${m.added ? `✓ 已加入「${escapeHtml(m.category)}」（再加一份）` : `＋ 加入「${escapeHtml(m.category)}」紀錄`}
                           </button>
                           <button type="button" data-save-preset-msg="${msgIdx}" data-save-preset-meal="${mealIdx}" title="存入常吃餐點基準庫"
                             class="h-11 px-3 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-sm font-bold whitespace-nowrap active:scale-95 transition">
@@ -1962,14 +1992,18 @@ ${presetsSummary}
     }
 
     const displayText = userText || '請幫我分析這張照片的餐點熱量、營養素與隱形油脂風險。';
-    const rawPromptText = weightGrams
-      ? `${displayText}\n（實秤總重量：${weightGrams} 公克，請以此實際克數為基準精準換算熱量與蛋白質、碳水、脂肪。）`
-      : displayText;
+    const mealType = selectedChatMealType || guessCategoryByTime();
+    const promptMeta = [`【指定記錄餐別：${mealType}】（請將結構化 JSON 的 category 設為 "${mealType}"，除非使用者文字明確要求改成其他餐別）`];
+    if (weightGrams) {
+      promptMeta.push(`（實秤總重量：${weightGrams} 公克，請以此實際克數為基準精準換算熱量與蛋白質、碳水、脂肪。）`);
+    }
+    const rawPromptText = `${displayText}\n${promptMeta.join('\n')}`;
 
     chatHistory.push({
       role: 'user',
       text: displayText,
       rawText: rawPromptText,
+      mealType,
       weightGrams,
       imageThumb: imgPayload ? imgPayload.thumbUrl : null,
       imageBase64: imgPayload ? imgPayload.base64 : null,
@@ -2011,12 +2045,13 @@ ${presetsSummary}
         model: getGeminiModel(),
         systemPrompt: buildCoachSystemPrompt(),
         contents,
+        mealType,
         weightGrams
       });
 
       const { cleanText, parsedMeals } = extractStructuredMeals(rawReply);
 
-      // Carry forward weightGrams from current turn (or previous user turn if AI asked a clarifying question first)
+      // Carry forward selected mealType & weightGrams from current/recent turn
       let effectiveWeight = weightGrams;
       if (!effectiveWeight) {
         const recentUserWithWeight = [...chatHistory].reverse().slice(0, 4).find((h) => h.role === 'user' && Number(h.weightGrams) > 0);
@@ -2025,6 +2060,11 @@ ${presetsSummary}
       if (effectiveWeight && parsedMeals.length === 1 && !parsedMeals[0].weightGrams) {
         parsedMeals[0].weightGrams = effectiveWeight;
       }
+      parsedMeals.forEach((pm) => {
+        if (chatMealTypeManuallySet || !pm.category) {
+          pm.category = mealType;
+        }
+      });
 
       chatHistory.push({
         role: 'model',
@@ -2904,6 +2944,13 @@ ${daySummaries}
       handleImageSelected(e.target.files?.[0]);
     });
     document.getElementById('btnRemoveImage').addEventListener('click', clearPendingImage);
+    document.getElementById('chatMealTypeGroup').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-chat-meal-type]');
+      if (!btn) return;
+      selectedChatMealType = btn.dataset.chatMealType;
+      chatMealTypeManuallySet = true;
+      renderChatMealTypeSelector();
+    });
 
     // AI Tab: Send & textarea auto-grow
     const chatInput = document.getElementById('chatInput');
@@ -2949,6 +2996,7 @@ ${daySummaries}
       if (chatHistory[msgIdx]?.parsedMeals?.[mealIdx]) {
         chatHistory[msgIdx].parsedMeals[mealIdx].category = sel.value;
         saveChatHistory();
+        renderChatMessages();
       }
     });
 
@@ -3201,11 +3249,13 @@ ${daySummaries}
       localStorage.removeItem(STORAGE_KEYS.LEGACY_API_KEY);
     } catch {}
 
+    selectedChatMealType = guessCategoryByTime();
     applyTheme(getSavedTheme());
     bindEvents();
     checkIosInstallTip();
     registerServiceWorker();
     renderOverview();
+    renderChatMealTypeSelector();
     renderAiContextBar();
 
     if (isGasConfigured()) {

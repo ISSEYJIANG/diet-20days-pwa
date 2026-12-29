@@ -290,6 +290,45 @@ textarea {
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
 }
 
+/* AI Tab Meal Category Quick-Select Capsules (>= 15px, Light & Dark) */
+.chat-meal-pill {
+  min-height: 40px;
+  padding: 0.45rem 0.25rem;
+  border-radius: 9999px;
+  border: 1.5px solid #e2e8f0;
+  background-color: #f8fafc;
+  color: #475569;
+  font-size: 15px;
+  font-weight: 700;
+  text-align: center;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.dark .chat-meal-pill {
+  border-color: #243242;
+  background-color: #0e151d;
+  color: #cbd5e1;
+}
+
+.chat-meal-pill:active {
+  transform: scale(0.95);
+}
+
+.chat-meal-pill.active-chat-meal {
+  border-color: #10b981;
+  background-color: #10b981;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(16, 185, 129, 0.28);
+}
+
+.dark .chat-meal-pill.active-chat-meal {
+  border-color: #34d399;
+  background-color: rgba(16, 185, 129, 0.24);
+  color: #6ee7b7;
+  box-shadow: none;
+}
+
 /* Chat Bubbles */
 .chat-bubble-user {
   background: linear-gradient(135deg, #10b981, #059669);
