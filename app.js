@@ -912,9 +912,19 @@
     if (el) el.classList.add('hidden');
   }
 
+  function setMealNutritionFieldsVisible(visible) {
+    const fieldsEl = document.getElementById('mealNutritionFields');
+    const toggleBtn = document.getElementById('btnToggleNutritionFields');
+    if (!fieldsEl || !toggleBtn) return;
+    fieldsEl.classList.toggle('hidden', !visible);
+    toggleBtn.innerHTML = visible
+      ? '<span>收合營養數值欄位 ▴</span>'
+      : '<span>✏️ 或自行輸入營養標示數字 ▾</span>';
+  }
+
   function openMealModal(meal = null, defaultCat = null) {
     const isEdit = Boolean(meal);
-    document.getElementById('mealModalTitle').textContent = isEdit ? '編輯餐點紀錄' : '手動新增餐點';
+    document.getElementById('mealModalTitle').textContent = isEdit ? '編輯餐點紀錄' : '新增餐點';
     document.getElementById('mealFormId').value = isEdit ? meal.id : '';
     document.getElementById('mealFormDate').value = isEdit ? meal.date : selectedDate;
     document.getElementById('mealFormCategory').value = isEdit
@@ -926,7 +936,134 @@
     document.getElementById('mealFormCarbs').value = isEdit ? meal.carbs : 0;
     document.getElementById('mealFormFat').value = isEdit ? meal.fat : 0;
     document.getElementById('mealFormHiddenFat').value = isEdit ? meal.hiddenFatRisk || '' : '';
+
+    const tipBox = document.getElementById('mealAiTipBox');
+    if (tipBox) {
+      tipBox.classList.add('hidden');
+      tipBox.innerHTML = '';
+    }
+
+    // Collapse nutrition inputs by default on New Meal; expand on Edit
+    setMealNutritionFieldsVisible(isEdit);
     openModal('mealModal');
+  }
+
+  async function estimateMealWithAi() {
+    const nameInput = document.getElementById('mealFormName');
+    const mealText = (nameInput.value || '').trim();
+    const category = document.getElementById('mealFormCategory').value || '午餐';
+
+    if (!mealText) {
+      showToast('請先輸入餐點內容，例如：鮪魚蛋餅＋無糖豆漿');
+      nameInput.focus();
+      return;
+    }
+
+    if (!isGasConfigured()) {
+      closeModal('mealModal');
+      showToast('請先至「設定」輸入專屬通關密語');
+      switchTab('settings');
+      const focusTarget = getGasUrl() ? 'inputPasscode' : 'inputGasUrl';
+      document.getElementById(focusTarget).focus();
+      return;
+    }
+
+    const btn = document.getElementById('btnAiEstimateMeal');
+    const tipBox = document.getElementById('mealAiTipBox');
+    const originalHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<span>⏳</span><span>AI 正在估算熱量與營養素…</span>';
+
+    try {
+      const p = state.profile;
+      const presetsHint = state.presets.length
+        ? state.presets
+            .map((f) => `- ${f.name}：${f.calories} kcal（碳${f.carbs}g/蛋${f.protein}g/脂${f.fat}g）`)
+            .join('\n')
+        : '（無）';
+
+      const systemPrompt = [
+        '你是熟悉台灣常見餐點、早餐店、便當、超商與外食份量的減脂營養師（繁體中文）。',
+        '使用者正在「快速記餐表單」輸入純文字餐點內容，希望直接獲得最務實的熱量與三大營養素估算值（不要反問問題，直接依台灣常見標準份量給出合理估算）。',
+        '請嚴格只輸出合法 JSON（不可加上多餘說明文字），格式如下：',
+        '{',
+        '  "calories": 480,',
+        '  "protein": 24,',
+        '  "carbs": 46,',
+        '  "fat": 21,',
+        '  "hiddenFatRisk": "中等：蛋餅煎油與鮪魚美乃滋含隱形油脂（15～30字內）",',
+        '  "nutritionTip": "一句溫暖客觀、零批判的營養小提醒（35字內，點出優點或下餐微調建議）"',
+        '}',
+        '規則：calories、protein、carbs、fat 必須為純數字。'
+      ].join('\n');
+
+      const userPrompt = [
+        `使用者基準：${p.gender} / ${p.age}歲 / ${p.height}cm / ${p.weight}kg，每日上限 ${p.calorieLimit} kcal，蛋白質目標 ${p.proteinTarget}g。`,
+        `常吃餐點庫參考：\n${presetsHint}`,
+        `本次餐別：${category}`,
+        `餐點內容：${mealText}`,
+        '請立刻回傳估算 JSON。'
+      ].join('\n\n');
+
+      const data = await callGasPost({
+        action: 'analyze',
+        model: getGeminiModel(),
+        image: null,
+        text: userPrompt,
+        systemPrompt,
+        temperature: 0.25,
+        responseMimeType: 'application/json'
+      });
+
+      let rawText = String(data.text || '').trim();
+      const fenceMatch = rawText.match(/```(?:json)?\s*([\s\S]*?)```/i);
+      if (fenceMatch) rawText = fenceMatch[1].trim();
+
+      let parsed;
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        const objMatch = rawText.match(/\{[\s\S]*\}/);
+        if (!objMatch) throw new Error('AI 回傳格式無法解析，請再試一次或自行輸入數值');
+        parsed = JSON.parse(objMatch[0]);
+      }
+
+      const item = Array.isArray(parsed.meals) && parsed.meals.length ? parsed.meals[0] : parsed;
+      const calories = Math.max(0, Math.round(Number(item.calories) || 0));
+      const protein = Math.max(0, Number((Number(item.protein) || 0).toFixed(1)));
+      const carbs = Math.max(0, Number((Number(item.carbs) || 0).toFixed(1)));
+      const fat = Math.max(0, Number((Number(item.fat) || 0).toFixed(1)));
+      const hiddenFatRisk = String(item.hiddenFatRisk || '').trim();
+      const nutritionTip = String(item.nutritionTip || '').trim();
+
+      document.getElementById('mealFormCalories').value = calories;
+      document.getElementById('mealFormProtein').value = protein;
+      document.getElementById('mealFormCarbs').value = carbs;
+      document.getElementById('mealFormFat').value = fat;
+      document.getElementById('mealFormHiddenFat').value = hiddenFatRisk;
+
+      setMealNutritionFieldsVisible(true);
+
+      const tipLines = [];
+      if (nutritionTip) tipLines.push(`<strong>💡 營養小提醒：</strong>${escapeHtml(nutritionTip)}`);
+      if (hiddenFatRisk) tipLines.push(`<strong>🫧 隱形油脂：</strong>${escapeHtml(hiddenFatRisk)}`);
+      if (tipLines.length && tipBox) {
+        tipBox.innerHTML = tipLines.join('<br/>');
+        tipBox.classList.remove('hidden');
+      }
+
+      showToast(`✨ AI 估算完成（約 ${calories} kcal），確認後按「儲存紀錄」`);
+    } catch (err) {
+      console.error('AI quick estimate error:', err);
+      if (tipBox) {
+        tipBox.innerHTML = `⚠️ AI 估算失敗：${escapeHtml(err.message)}（您也可直接手動填寫下方數字）`;
+        tipBox.classList.remove('hidden');
+      }
+      setMealNutritionFieldsVisible(true);
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = originalHtml;
+    }
   }
 
   function guessCategoryByTime() {
@@ -2350,15 +2487,42 @@ ${daySummaries}
       }
     });
 
+    // Meal modal AI estimate & manual fields toggle
+    document.getElementById('btnAiEstimateMeal').addEventListener('click', estimateMealWithAi);
+    document.getElementById('btnToggleNutritionFields').addEventListener('click', () => {
+      const fieldsEl = document.getElementById('mealNutritionFields');
+      const isHidden = fieldsEl.classList.contains('hidden');
+      setMealNutritionFieldsVisible(isHidden);
+      if (isHidden) {
+        document.getElementById('mealFormCalories').focus();
+      }
+    });
+
     // Meal modal form submit
     document.getElementById('mealForm').addEventListener('submit', (e) => {
       e.preventDefault();
       const id = document.getElementById('mealFormId').value;
+      const nameVal = document.getElementById('mealFormName').value.trim();
+      const rawCal = document.getElementById('mealFormCalories').value.trim();
+
+      if (!nameVal) {
+        showToast('請輸入餐點內容');
+        document.getElementById('mealFormName').focus();
+        return;
+      }
+
+      if (rawCal === '') {
+        setMealNutritionFieldsVisible(true);
+        showToast('請先點「✨ AI 自動估算數值」或輸入熱量數字');
+        document.getElementById('mealFormCalories').focus();
+        return;
+      }
+
       const payload = {
         date: document.getElementById('mealFormDate').value || selectedDate,
         category: document.getElementById('mealFormCategory').value,
-        name: document.getElementById('mealFormName').value.trim(),
-        calories: Math.max(0, Math.round(Number(document.getElementById('mealFormCalories').value) || 0)),
+        name: nameVal,
+        calories: Math.max(0, Math.round(Number(rawCal) || 0)),
         protein: Math.max(0, Number(document.getElementById('mealFormProtein').value) || 0),
         carbs: Math.max(0, Number(document.getElementById('mealFormCarbs').value) || 0),
         fat: Math.max(0, Number(document.getElementById('mealFormFat').value) || 0),

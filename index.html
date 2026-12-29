@@ -776,32 +776,54 @@
             </select>
           </div>
         </div>
-        <div>
-          <label for="mealFormName" class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-1">餐點名稱</label>
-          <input id="mealFormName" type="text" required placeholder="例如：舒肥雞胸沙拉佐和風醬" class="form-input" />
+
+        <!-- Meal Text Input + One-Tap AI Estimate -->
+        <div class="space-y-2.5">
+          <div>
+            <label for="mealFormName" class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-1">餐點內容</label>
+            <input id="mealFormName" type="text" required placeholder="例如：鮪魚蛋餅＋無糖豆漿、雞腿便當飯減半" class="form-input" />
+          </div>
+          <button id="btnAiEstimateMeal" type="button"
+            class="w-full h-12 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 disabled:opacity-50 active:scale-[0.98] text-white text-base font-bold inline-flex items-center justify-center gap-1.5 shadow-sm shadow-emerald-500/20 transition">
+            <span>✨</span><span>AI 自動估算數值</span>
+          </button>
+          <button id="btnToggleNutritionFields" type="button"
+            class="w-full py-1.5 text-[15px] font-semibold text-slate-500 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 flex items-center justify-center gap-1 transition">
+            <span>✏️ 或自行輸入營養標示數字 ▾</span>
+          </button>
         </div>
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label for="mealFormCalories" class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-1">熱量（kcal）</label>
-            <input id="mealFormCalories" type="number" min="0" max="5000" step="1" required class="form-input tabular-nums" />
+
+        <!-- AI Nutrition Tip Callout (Shown after AI estimate) -->
+        <div id="mealAiTipBox" class="hidden rounded-xl bg-emerald-50/90 dark:bg-emerald-950/45 border border-emerald-200/80 dark:border-emerald-800/60 px-3.5 py-3 text-[15px] text-emerald-900 dark:text-emerald-200 leading-relaxed">
+        </div>
+
+        <!-- Collapsible Numeric Nutrition Fields (Hidden by default on New Meal, auto-expanded after AI or manual click) -->
+        <div id="mealNutritionFields" class="hidden space-y-3 pt-1 border-t border-slate-100 dark:border-slate-800">
+          <p class="text-sm font-semibold text-slate-500 dark:text-slate-400">營養數值確認區（AI 自動帶入，可自由微調）</p>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label for="mealFormCalories" class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-1">熱量（kcal）</label>
+              <input id="mealFormCalories" type="number" min="0" max="5000" step="1" placeholder="選填 / AI 帶入" class="form-input tabular-nums" />
+            </div>
+            <div>
+              <label for="mealFormProtein" class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-1">蛋白質（g）</label>
+              <input id="mealFormProtein" type="number" min="0" max="500" step="0.5" value="0" class="form-input tabular-nums" />
+            </div>
+            <div>
+              <label for="mealFormCarbs" class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-1">碳水（g）</label>
+              <input id="mealFormCarbs" type="number" min="0" max="1000" step="0.5" value="0" class="form-input tabular-nums" />
+            </div>
+            <div>
+              <label for="mealFormFat" class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-1">脂肪（g）</label>
+              <input id="mealFormFat" type="number" min="0" max="500" step="0.5" value="0" class="form-input tabular-nums" />
+            </div>
           </div>
           <div>
-            <label for="mealFormProtein" class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-1">蛋白質（g）</label>
-            <input id="mealFormProtein" type="number" min="0" max="500" step="0.5" value="0" class="form-input tabular-nums" />
-          </div>
-          <div>
-            <label for="mealFormCarbs" class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-1">碳水（g）</label>
-            <input id="mealFormCarbs" type="number" min="0" max="1000" step="0.5" value="0" class="form-input tabular-nums" />
-          </div>
-          <div>
-            <label for="mealFormFat" class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-1">脂肪（g）</label>
-            <input id="mealFormFat" type="number" min="0" max="500" step="0.5" value="0" class="form-input tabular-nums" />
+            <label for="mealFormHiddenFat" class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-1">隱形油脂備註（選填）</label>
+            <input id="mealFormHiddenFat" type="text" placeholder="例如：清炒用油、滷汁、沙拉醬…" class="form-input" />
           </div>
         </div>
-        <div>
-          <label for="mealFormHiddenFat" class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-1">隱形油脂備註（選填）</label>
-          <input id="mealFormHiddenFat" type="text" placeholder="例如：清炒用油、滷汁、沙拉醬…" class="form-input" />
-        </div>
+
         <div class="flex gap-2.5 pt-2">
           <button type="button" data-close-modal="mealModal"
             class="flex-1 h-12 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-base font-bold">取消</button>
