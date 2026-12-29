@@ -224,6 +224,45 @@ textarea {
   color: #34d399;
 }
 
+/* Daily Light Activity Quick Buttons */
+.activity-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0.7rem 0.35rem;
+  border-radius: 1rem;
+  border: 1.5px solid #e2e8f0;
+  background-color: #f8fafc;
+  color: #334155;
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.dark .activity-btn {
+  border-color: #243242;
+  background-color: #0e151d;
+  color: #e2e8f0;
+}
+
+.activity-btn:active {
+  transform: scale(0.96);
+}
+
+.activity-btn.active-activity {
+  border-color: #14b8a6;
+  background-color: rgba(20, 184, 166, 0.14);
+  color: #0f766e;
+}
+
+.dark .activity-btn.active-activity {
+  border-color: #2dd4bf;
+  background-color: rgba(45, 212, 191, 0.18);
+  color: #5eead4;
+}
+
 /* Chat Bubbles */
 .chat-bubble-user {
   background: linear-gradient(135deg, #10b981, #059669);

@@ -25,6 +25,14 @@
     { id: '點心', label: '點心／加餐', icon: '🍪', color: '#A855F7' }
   ];
 
+  // MET values for reference-only bonus burn (never added back to food calorie budget)
+  const ACTIVITY_TYPES = {
+    walk: { id: 'walk', label: '散步 / 走路', icon: '🚶', met: 3.5 },
+    yoga: { id: 'yoga', label: '瑜珈 / 伸展', icon: '🧘', met: 2.5 },
+    other: { id: 'other', label: '其他運動', icon: '🏃', met: 5.5 }
+  };
+  const ACTIVITY_DURATIONS = [15, 30, 45, 60];
+
   const DEFAULT_GAS_URL =
     'https://script.google.com/macros/s/AKfycby8yn_ECqRJ41LciUEjZNlgVjQHpe2RrQxwmcQWpRksRzyP1sJ4b-wBlSJzHv9v2CGZHg/exec';
   const DEFAULT_MODEL = 'gemini-2.5-flash';
@@ -132,6 +140,7 @@
         startDate: getLocalDateStr()
       },
       meals: [],
+      activities: [],
       presets: getDefaultPresets(),
       lastReport: null
     };
@@ -150,6 +159,7 @@
   let selectedRecScene = '超商外食';
   let latestRecommendations = [];
   let latestRecommendSummary = '';
+  let pendingActivityType = null;
   let charts = { trend: null, macro: null, category: null };
   let toastTimer = null;
 
@@ -163,6 +173,7 @@
       return {
         profile: { ...defaults.profile, ...(parsed.profile || {}) },
         meals: Array.isArray(parsed.meals) ? parsed.meals : [],
+        activities: Array.isArray(parsed.activities) ? parsed.activities : [],
         presets: Array.isArray(parsed.presets) ? parsed.presets : defaults.presets,
         lastReport: parsed.lastReport || null
       };
@@ -677,8 +688,122 @@
     document.getElementById('totalProtein').textContent = formatNumber(totals.protein, 1);
     document.getElementById('totalFat').textContent = formatNumber(totals.fat, 1);
 
+    renderTodayActivityCard();
     renderQuickPresetsStrip();
     renderMealsList();
+  }
+
+  // -------------------- Daily Light Activity (Reference Bonus Only) --------------------
+  function estimateActivityBurn(typeId, minutes) {
+    const info = ACTIVITY_TYPES[typeId] || ACTIVITY_TYPES.other;
+    const weightKg = Math.max(30, Number(state.profile.weight) || 56);
+    // Standard MET formula: MET * weight(kg) * duration(hr)
+    return Math.max(1, Math.round(info.met * weightKg * (minutes / 60)));
+  }
+
+  function getActivitiesByDate(dateStr) {
+    return (state.activities || [])
+      .filter((a) => a.date === dateStr)
+      .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  }
+
+  function renderTodayActivityCard() {
+    const list = getActivitiesByDate(selectedDate);
+    const totalMinutes = list.reduce((sum, a) => sum + (Number(a.minutes) || 0), 0);
+    const totalBurn = list.reduce((sum, a) => sum + (Number(a.calories) || 0), 0);
+
+    const summaryEl = document.getElementById('todayActivitySummary');
+    const listEl = document.getElementById('todayActivityList');
+    if (!summaryEl || !listEl) return;
+
+    if (list.length === 0) {
+      summaryEl.innerHTML = '選一項紀錄今日活動，作為減脂額外加分！';
+      listEl.classList.add('hidden');
+      listEl.innerHTML = '';
+    } else {
+      summaryEl.innerHTML = `今日累積 <strong class="text-slate-900 dark:text-white tabular-nums">${totalMinutes} 分鐘</strong> · 參考消耗 <strong class="text-teal-600 dark:text-teal-400 tabular-nums">+${formatNumber(totalBurn)} kcal</strong>`;
+      listEl.classList.remove('hidden');
+      listEl.innerHTML = list
+        .map(
+          (a) => `
+          <div class="flex items-center justify-between gap-2 rounded-xl bg-slate-50 dark:bg-[#0E151D] px-3 py-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="text-lg leading-none">${escapeHtml(a.icon || '🏃')}</span>
+              <div class="min-w-0">
+                <p class="text-[15px] font-bold text-slate-800 dark:text-slate-100 truncate">${escapeHtml(a.label)} · ${a.minutes} 分鐘</p>
+                <p class="text-sm text-teal-600 dark:text-teal-400 tabular-nums">參考消耗 +${formatNumber(a.calories)} kcal${a.time ? ` · ${escapeHtml(a.time)}` : ''}</p>
+              </div>
+            </div>
+            <button type="button" data-delete-activity="${escapeHtml(a.id)}" aria-label="刪除活動紀錄"
+              class="w-9 h-9 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-rose-600 text-sm font-bold flex items-center justify-center shrink-0 transition">✕</button>
+          </div>
+        `
+        )
+        .join('');
+    }
+
+    renderActivityDurationPanel();
+  }
+
+  function renderActivityDurationPanel() {
+    const panel = document.getElementById('activityDurationPanel');
+    const titleEl = document.getElementById('activityDurationTitle');
+    const btnsEl = document.getElementById('activityDurationButtons');
+    if (!panel || !titleEl || !btnsEl) return;
+
+    document.querySelectorAll('#activityTypeGroup .activity-btn').forEach((btn) => {
+      btn.classList.toggle('active-activity', btn.dataset.activityType === pendingActivityType);
+    });
+
+    if (!pendingActivityType || !ACTIVITY_TYPES[pendingActivityType]) {
+      panel.classList.add('hidden');
+      return;
+    }
+
+    const info = ACTIVITY_TYPES[pendingActivityType];
+    const weightKg = Math.max(30, Number(state.profile.weight) || 56);
+    titleEl.textContent = `${info.icon} ${info.label}（依 ${weightKg}kg 估算）`;
+    btnsEl.innerHTML = ACTIVITY_DURATIONS.map((mins) => {
+      const kcal = estimateActivityBurn(pendingActivityType, mins);
+      return `
+        <button type="button" data-activity-min="${mins}"
+          class="h-12 px-3 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-teal-500 active:scale-[0.97] flex items-center justify-between gap-1 transition">
+          <span class="text-base font-bold text-slate-900 dark:text-white">${mins} 分鐘</span>
+          <span class="text-sm font-semibold text-teal-600 dark:text-teal-400 tabular-nums">約 ${kcal} 卡</span>
+        </button>
+      `;
+    }).join('');
+    panel.classList.remove('hidden');
+  }
+
+  function addActivityRecord(typeId, minutes) {
+    const info = ACTIVITY_TYPES[typeId] || ACTIVITY_TYPES.other;
+    const kcal = estimateActivityBurn(typeId, minutes);
+    const entry = {
+      id: generateId('act'),
+      date: selectedDate,
+      time: getCurrentTimeStr(),
+      type: info.id,
+      label: info.label,
+      icon: info.icon,
+      minutes: Number(minutes) || 30,
+      calories: kcal,
+      createdAt: Date.now()
+    };
+    if (!Array.isArray(state.activities)) state.activities = [];
+    state.activities.push(entry);
+    pendingActivityType = null;
+    saveState();
+    // NOTE: Strictly NEVER modifies calorieLimit, consumedCalories, or remainingCalories!
+    renderTodayActivityCard();
+    showToast(`已紀錄「${info.label} ${minutes}分」（參考消耗 +${kcal} kcal，不回補額度）`);
+  }
+
+  function deleteActivityById(id) {
+    state.activities = (state.activities || []).filter((a) => a.id !== id);
+    saveState();
+    renderTodayActivityCard();
+    showToast('已刪除該筆活動紀錄');
   }
 
   function renderQuickPresetsStrip() {
@@ -1500,6 +1625,17 @@ ${presetsSummary}
       ? `${formatNumber(totalProtein / loggedCount, 1)}g`
       : '--';
 
+    // Weekly (past 7 days) Activity Bonus Summary — independent from diet calorie limits
+    const weekDates = getAnalyticsDateWindow(7);
+    const weekDateSet = new Set(weekDates);
+    const weekActivities = (state.activities || []).filter((a) => weekDateSet.has(a.date));
+    const activeDayCount = new Set(weekActivities.map((a) => a.date)).size;
+    const weekBurnTotal = weekActivities.reduce((sum, a) => sum + (Number(a.calories) || 0), 0);
+    const activeDaysEl = document.getElementById('statWeeklyActiveDays');
+    const activeBurnEl = document.getElementById('statWeeklyActiveBurn');
+    if (activeDaysEl) activeDaysEl.textContent = `${activeDayCount}/7 天`;
+    if (activeBurnEl) activeBurnEl.textContent = `+${formatNumber(weekBurnTotal)} kcal`;
+
     const carbKcal = totalCarbs * 4;
     const protKcal = totalProtein * 4;
     const fatKcal = totalFat * 9;
@@ -2019,6 +2155,7 @@ ${daySummaries}
         state = {
           profile: { ...defaults.profile, ...(importedData.profile || {}) },
           meals: importedData.meals,
+          activities: Array.isArray(importedData.activities) ? importedData.activities : [],
           presets: Array.isArray(importedData.presets) ? importedData.presets : defaults.presets,
           lastReport: importedData.lastReport || null
         };
@@ -2111,6 +2248,29 @@ ${daySummaries}
     document.getElementById('btnManualAddMeal').addEventListener('click', () => openMealModal(null));
     document.getElementById('btnGoManagePresets').addEventListener('click', () => switchTab('settings'));
     document.getElementById('btnOpenRecommend').addEventListener('click', openRecommendModal);
+
+    // Daily Light Activity interactions
+    document.getElementById('activityTypeGroup').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-activity-type]');
+      if (!btn) return;
+      const typeId = btn.dataset.activityType;
+      pendingActivityType = pendingActivityType === typeId ? null : typeId;
+      renderActivityDurationPanel();
+    });
+    document.getElementById('btnCancelActivity').addEventListener('click', () => {
+      pendingActivityType = null;
+      renderActivityDurationPanel();
+    });
+    document.getElementById('activityDurationButtons').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-activity-min]');
+      if (!btn || !pendingActivityType) return;
+      addActivityRecord(pendingActivityType, Number(btn.dataset.activityMin));
+    });
+    document.getElementById('todayActivityList').addEventListener('click', (e) => {
+      const delBtn = e.target.closest('[data-delete-activity]');
+      if (!delBtn) return;
+      deleteActivityById(delBtn.dataset.deleteActivity);
+    });
 
     // Recommend Modal interactions
     document.getElementById('recommendSceneGroup').addEventListener('click', (e) => {

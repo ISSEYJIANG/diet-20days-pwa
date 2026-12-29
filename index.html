@@ -243,6 +243,54 @@
           <svg class="w-5 h-5 shrink-0 opacity-90" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
         </button>
 
+        <!-- Daily Light Activity Card (Bonus Burn ONLY — Never Eats Back Calorie Budget) -->
+        <div class="card p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <h2 class="text-[17px] font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+              <span>🏃</span><span>今日活動</span>
+            </h2>
+            <span class="text-sm font-semibold px-2.5 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300">
+              額外加分 · 不回補額度
+            </span>
+          </div>
+
+          <div id="todayActivitySummary" class="text-[15px] text-slate-600 dark:text-slate-300">
+            選一項紀錄今日活動，作為減脂額外加分！
+          </div>
+
+          <!-- 3 Quick Activity Type Buttons -->
+          <div id="activityTypeGroup" class="grid grid-cols-3 gap-2">
+            <button type="button" data-activity-type="walk" class="activity-btn">
+              <span class="text-xl leading-none">🚶</span>
+              <span class="mt-1">散步/走路</span>
+            </button>
+            <button type="button" data-activity-type="yoga" class="activity-btn">
+              <span class="text-xl leading-none">🧘</span>
+              <span class="mt-1">瑜珈/伸展</span>
+            </button>
+            <button type="button" data-activity-type="other" class="activity-btn">
+              <span class="text-xl leading-none">🏃</span>
+              <span class="mt-1">其他運動</span>
+            </button>
+          </div>
+
+          <!-- Inline Duration Selector (15 / 30 / 45 / 60 min) -->
+          <div id="activityDurationPanel" class="hidden rounded-2xl bg-slate-50 dark:bg-[#0E151D] border border-slate-200/80 dark:border-slate-700/80 p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <p id="activityDurationTitle" class="text-[15px] font-bold text-slate-800 dark:text-slate-100">選擇時長</p>
+              <button id="btnCancelActivity" type="button" class="text-sm font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-white px-2 py-0.5">取消</button>
+            </div>
+            <div id="activityDurationButtons" class="grid grid-cols-2 gap-2">
+              <!-- Dynamically rendered 15 / 30 / 45 / 60 min pills with estimated kcal -->
+            </div>
+          </div>
+
+          <!-- Logged Activities List for Selected Date -->
+          <div id="todayActivityList" class="hidden space-y-2 pt-1 border-t border-slate-100 dark:border-slate-800/80">
+            <!-- Dynamically rendered -->
+          </div>
+        </div>
+
         <!-- Quick Log from Personal Preset Library -->
         <div id="quickPresetsSection" class="space-y-2.5">
           <div class="flex items-center justify-between px-1">
@@ -371,6 +419,26 @@
             <p class="text-sm font-medium text-slate-500 dark:text-slate-400">日均蛋白</p>
             <p id="statAvgProtein" class="text-xl font-extrabold tabular-nums text-blue-600 dark:text-blue-400 mt-1">--</p>
             <p class="text-sm text-slate-400 mt-0.5">有記日</p>
+          </div>
+        </div>
+
+        <!-- Weekly Activity Bonus Strip (Reference Only — Not Added Back to Diet Budget) -->
+        <div class="card px-4 py-3.5 flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <p class="text-[15px] font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+              <span>🏃</span><span>本週運動加分</span>
+            </p>
+            <p class="text-sm text-slate-500 dark:text-slate-400 mt-0.5">僅作參考消耗，不回補可吃額度</p>
+          </div>
+          <div class="flex items-center gap-3 shrink-0 text-right tabular-nums">
+            <div>
+              <p class="text-sm text-slate-500 dark:text-slate-400">運動天數</p>
+              <p id="statWeeklyActiveDays" class="text-lg font-extrabold text-teal-600 dark:text-teal-400 leading-tight">0/7 天</p>
+            </div>
+            <div class="pl-3 border-l border-slate-200/80 dark:border-slate-700/80">
+              <p class="text-sm text-slate-500 dark:text-slate-400">累積消耗</p>
+              <p id="statWeeklyActiveBurn" class="text-lg font-extrabold text-emerald-600 dark:text-emerald-400 leading-tight">0 kcal</p>
+            </div>
           </div>
         </div>
 
