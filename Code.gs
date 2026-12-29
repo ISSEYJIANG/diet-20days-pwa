@@ -314,14 +314,16 @@ function handleRecommendMeal_(payload) {
     '      "carbs": 38,',
     '      "fat": 12,',
     '      "reason": "推薦理由（精簡1～2句，說明為何適合目前熱量與蛋白質缺口）",',
-    '      "tip": "避雷提醒（如：去皮、醬料減半、飯減半、不喝滷汁或少油技巧）"',
+    '      "tip": "避雷提醒（如：去皮、醬料減半、飯減半、不喝滷汁或少油技巧）",',
+    '      "mapQuery": "適合在 Google 地圖搜尋附近店家的簡短關鍵字（如：健康餐盒、超商 7-11、自助餐、麵店 小吃、鹹水雞、咖啡廳 輕食、全聯 超市）"',
     '    }',
     '  ]',
     '}',
     '規則：',
     '1. recommendations 陣列必須剛好有 3 個彼此不同、具體且容易在台灣買到或快速製作的選項。',
     '2. calories、protein、carbs、fat 必須為純數字。',
-    '3. 若場景為「低卡點心」，category 固定填 "點心"；否則依指定餐別填寫。'
+    '3. 若場景為「低卡點心」，category 固定填 "點心"；否則依指定餐別填寫。',
+    '4. mapQuery 請保持簡短精準（2～8字，不含份量或克數），方便使用者直接一鍵在 Google 地圖找到附近買得到的店家或超市。'
   ].join('\n');
 
   const userPrompt = [
@@ -377,7 +379,8 @@ function handleRecommendMeal_(payload) {
       carbs: Math.max(0, Number((Number(item.carbs) || 0).toFixed(1))),
       fat: Math.max(0, Number((Number(item.fat) || 0).toFixed(1))),
       reason: String(item.reason || '').trim(),
-      tip: String(item.tip || '').trim()
+      tip: String(item.tip || '').trim(),
+      mapQuery: String(item.mapQuery || item.name || '健康餐盒').trim()
     };
   });
 

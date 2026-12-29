@@ -1016,9 +1016,14 @@
               : ''
           }
 
-          <div class="flex justify-end pt-0.5">
+          <div class="flex flex-wrap items-center gap-2 pt-1">
+            <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(item.mapQuery || item.name)}"
+              target="_blank" rel="noopener noreferrer"
+              class="flex-1 min-w-[138px] h-11 px-3 rounded-xl bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-[15px] font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap active:scale-[0.98] transition">
+              <span>📍</span><span>找附近哪裡買</span>
+            </a>
             <button type="button" data-adopt-rec="${idx}"
-              class="h-11 px-4 rounded-xl text-[15px] font-bold inline-flex items-center justify-center gap-1.5 active:scale-[0.98] transition ${
+              class="flex-1 min-w-[172px] h-11 px-3.5 rounded-xl text-[15px] font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap active:scale-[0.98] transition ${
                 item.adopted
                   ? 'bg-slate-200 dark:bg-slate-800 text-emerald-700 dark:text-emerald-400'
                   : 'bg-emerald-500 hover:bg-emerald-600 text-white shadow-sm shadow-emerald-500/20'
@@ -1078,6 +1083,7 @@
         fat: Math.max(0, Number((Number(item.fat) || 0).toFixed(1))),
         reason: String(item.reason || '').trim(),
         tip: String(item.tip || '').trim(),
+        mapQuery: String(item.mapQuery || item.name || '').trim(),
         adopted: false
       }));
 
