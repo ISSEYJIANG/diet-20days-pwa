@@ -554,10 +554,22 @@
 
   function normalizeWeightGrams(val) {
     const n = Number(val);
-    return Number.isFinite(n) && n > 0 ? round1(n) : null;
+    if (!Number.isFinite(n) || n <= 0) return null;
+    const rounded = round1(n);
+    return rounded > 0 ? rounded : null;
   }
 
-  function showToast(message) {
+  function hasAnyValueRoundedTo1(rawValues) {
+    return rawValues.some((raw) => {
+      const s = String(raw ?? '').trim();
+      if (s === '') return false;
+      const n = Number(s);
+      if (!Number.isFinite(n) || n < 0) return false;
+      return Math.abs(n - round1(n)) > 1e-9;
+    });
+  }
+
+  function showToast(message, durationMs = 2800) {
     const el = document.getElementById('toast');
     if (!el) return;
     el.textContent = message;
@@ -565,7 +577,7 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       el.classList.add('hidden');
-    }, 2800);
+    }, durationMs);
   }
 
   // -------------------- Theme Management --------------------
@@ -940,6 +952,15 @@
       return false;
     }
 
+    const wasRounded = hasAnyValueRoundedTo1([
+      source.weightGrams,
+      source.calories,
+      source.protein,
+      source.carbs,
+      source.fat
+    ]);
+    const roundNote = wasRounded ? '（數值已四捨五入調整至小數點後 1 位）' : '';
+
     const presetData = {
       name,
       category: normalizeCategory(source.category || guessCategoryByTime()),
@@ -965,7 +986,7 @@
       renderPresetsList();
       renderMealsList();
       syncToSheet({ operation: 'config_only', presets: state.presets }, { silent: true });
-      showToast(`已更新常吃餐點快記：「${name}」`);
+      showToast(`已更新常吃餐點快記：「${name}」${roundNote}`, wasRounded ? 3800 : 2800);
       return true;
     }
 
@@ -978,7 +999,7 @@
     renderPresetsList();
     renderMealsList();
     syncToSheet({ operation: 'config_only', presets: state.presets }, { silent: true });
-    showToast(`已加入常吃餐點快記：「${name}」`);
+    showToast(`已加入常吃餐點快記：「${name}」${roundNote}`, wasRounded ? 3800 : 2800);
     return true;
   }
 
@@ -1189,6 +1210,11 @@
     }
 
     const rawWeightVal = (document.getElementById('mealFormWeight')?.value || '').trim();
+    const rawProtein = document.getElementById('mealFormProtein').value;
+    const rawCarbs = document.getElementById('mealFormCarbs').value;
+    const rawFat = document.getElementById('mealFormFat').value;
+    const wasRounded = hasAnyValueRoundedTo1([rawWeightVal, rawCal, rawProtein, rawCarbs, rawFat]);
+    const roundNote = wasRounded ? '（數值已四捨五入調整至小數點後 1 位）' : '';
     const weightGrams = rawWeightVal !== '' ? normalizeWeightGrams(rawWeightVal) : null;
 
     const payload = {
@@ -1196,9 +1222,9 @@
       category: document.getElementById('mealFormCategory').value,
       name: nameVal,
       calories: Math.max(0, round1(rawCal)),
-      protein: Math.max(0, round1(document.getElementById('mealFormProtein').value)),
-      carbs: Math.max(0, round1(document.getElementById('mealFormCarbs').value)),
-      fat: Math.max(0, round1(document.getElementById('mealFormFat').value)),
+      protein: Math.max(0, round1(rawProtein)),
+      carbs: Math.max(0, round1(rawCarbs)),
+      fat: Math.max(0, round1(rawFat)),
       hiddenFatRisk: document.getElementById('mealFormHiddenFat').value.trim(),
       weightGrams
     };
@@ -1210,7 +1236,7 @@
         saveState();
         selectedDate = payload.date;
         renderOverview();
-        showToast('已更新餐點紀錄');
+        showToast(`已更新餐點紀錄${roundNote}`, wasRounded ? 3800 : 2800);
         syncToSheet({ operation: 'upsert', meal: state.meals[idx] }, { silent: true });
       }
       closeModal('mealModal');
@@ -1223,10 +1249,10 @@
     if (keepOpenForNext) {
       // Preserve same Date & Category; clear name, weight & nutrition to avoid mis-carrying previous grams
       resetSingleMealFields();
-      showToast(`已儲存「${nameVal}」！請繼續記下一筆`);
+      showToast(`已儲存「${nameVal}」${roundNote}！請繼續記下一筆`, wasRounded ? 3800 : 2800);
       document.getElementById('mealFormName').focus();
     } else {
-      showToast(`已新增「${nameVal}」`);
+      showToast(`已儲存「${nameVal}」${roundNote}`, wasRounded ? 3800 : 2800);
       closeModal('mealModal');
     }
     return true;
@@ -3440,23 +3466,28 @@ ${daySummaries}
         return;
       }
       const rawWeight = (document.getElementById('presetFormWeight')?.value || '').trim();
+      const rawProtein = document.getElementById('presetFormProtein').value;
+      const rawCarbs = document.getElementById('presetFormCarbs').value;
+      const rawFat = document.getElementById('presetFormFat').value;
+      const wasRounded = hasAnyValueRoundedTo1([rawWeight, rawCal, rawProtein, rawCarbs, rawFat]);
+      const roundNote = wasRounded ? '（數值已四捨五入調整至小數點後 1 位）' : '';
       const payload = {
         name: nameVal,
         category: document.getElementById('presetFormCategory').value,
         weightGrams: rawWeight !== '' ? normalizeWeightGrams(rawWeight) : null,
         calories: Math.max(0, round1(rawCal)),
-        protein: Math.max(0, round1(document.getElementById('presetFormProtein').value)),
-        carbs: Math.max(0, round1(document.getElementById('presetFormCarbs').value)),
-        fat: Math.max(0, round1(document.getElementById('presetFormFat').value)),
+        protein: Math.max(0, round1(rawProtein)),
+        carbs: Math.max(0, round1(rawCarbs)),
+        fat: Math.max(0, round1(rawFat)),
         hiddenFatRisk: document.getElementById('presetFormHiddenFat').value.trim()
       };
       if (id) {
         const idx = state.presets.findIndex((p) => p.id === id);
         if (idx !== -1) state.presets[idx] = { ...state.presets[idx], ...payload };
-        showToast('已更新常吃餐點');
+        showToast(`已更新常吃餐點${roundNote}`, wasRounded ? 3800 : 2800);
       } else {
         state.presets.unshift({ id: generateId('preset'), ...payload });
-        showToast('已新增常吃餐點');
+        showToast(`已新增常吃餐點${roundNote}`, wasRounded ? 3800 : 2800);
       }
       saveState();
       renderPresetsList();
