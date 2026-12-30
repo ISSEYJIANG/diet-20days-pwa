@@ -178,35 +178,61 @@
   let charts = { trend: null, macro: null, category: null };
   let toastTimer = null;
 
+  const INVALID_USER_ID_MESSAGE =
+    '尚未選擇使用者身分！請先到設定頁點選「OCTAVIO」、「老婆」或「測試區」。';
+  const AUTO_PULL_COOLDOWN_MS = 30 * 1000;
+  let lastCloudPullAt = 0;
+
   // -------------------- Persistence & GAS Config Helpers --------------------
   function sanitizeUserId(raw) {
-    const cleaned = String(raw || '')
+    return String(raw || '')
       .trim()
       .toLowerCase()
       .replace(/[^a-z0-9_]/g, '')
       .slice(0, 32);
-    return cleaned || 'default';
+  }
+
+  function isValidUserId(raw) {
+    const cleaned = sanitizeUserId(raw);
+    return Boolean(cleaned && cleaned !== 'default');
   }
 
   function getUserId() {
-    return sanitizeUserId(localStorage.getItem(STORAGE_KEYS.USER_ID));
+    const cleaned = sanitizeUserId(localStorage.getItem(STORAGE_KEYS.USER_ID));
+    return isValidUserId(cleaned) ? cleaned : '';
   }
 
   function getUserDisplayLabel(uid = getUserId()) {
     const clean = sanitizeUserId(uid);
+    if (!isValidUserId(clean)) return '未選擇身分';
     return USER_PRESET_LABELS[clean] || clean;
   }
 
   function getStateStorageKey(uid = getUserId()) {
-    return `${STORAGE_KEYS.STATE_PREFIX}${sanitizeUserId(uid)}`;
+    const clean = sanitizeUserId(uid);
+    const keySuffix = isValidUserId(clean) ? clean : 'default';
+    return `${STORAGE_KEYS.STATE_PREFIX}${keySuffix}`;
+  }
+
+  function requireValidUserId({ alertUser = true, redirectToSettings = false } = {}) {
+    if (isValidUserId(getUserId())) return true;
+    showToast(INVALID_USER_ID_MESSAGE, 4500);
+    if (alertUser) {
+      alert(INVALID_USER_ID_MESSAGE);
+    }
+    if (redirectToSettings) {
+      isGasSettingsUnlocked = true;
+      switchTab('settings');
+    }
+    return false;
   }
 
   function loadState(uid = getUserId()) {
     try {
       const cleanUid = sanitizeUserId(uid);
       let raw = localStorage.getItem(getStateStorageKey(cleanUid));
-      // One-time seamless fallback for legacy single-user cache on default partition
-      if (!raw && cleanUid === 'default') {
+      // One-time seamless fallback for legacy single-user cache when no partition selected yet
+      if (!raw && !isValidUserId(cleanUid)) {
         raw = localStorage.getItem(STORAGE_KEYS.STATE);
       }
       if (!raw) return getDefaultState();
@@ -296,9 +322,14 @@
     const gasUrl = (customConfig?.gasUrl ?? getGasUrl()).trim();
     const passcode = (customConfig?.passcode ?? getPasscode()).trim();
     const userId = sanitizeUserId(customConfig?.userId ?? getUserId());
+    const action = String(payload?.action || '').toLowerCase();
 
     if (!gasUrl || !passcode) {
       throw new Error('尚未設定 GAS 網址或專屬通關密語');
+    }
+
+    if ((action === 'sync' || action === 'ping') && !isValidUserId(userId)) {
+      throw new Error(INVALID_USER_ID_MESSAGE);
     }
 
     // Use text/plain;charset=utf-8 to avoid browser CORS OPTIONS preflight against GAS
@@ -330,6 +361,10 @@
 
     if (!gasUrl || !passcode) {
       throw new Error('尚未設定 GAS 網址或專屬通關密語');
+    }
+
+    if (!isValidUserId(userId)) {
+      throw new Error(INVALID_USER_ID_MESSAGE);
     }
 
     const sep = gasUrl.includes('?') ? '&' : '?';
@@ -374,7 +409,160 @@
     return data.text;
   }
 
+  function clearUnsyncedFlags(syncPayload) {
+    let changed = false;
+    const syncedMealIds = new Set();
+    if (syncPayload?.meal?.id) syncedMealIds.add(String(syncPayload.meal.id));
+    if (Array.isArray(syncPayload?.meals)) {
+      syncPayload.meals.forEach((m) => {
+        if (m?.id) syncedMealIds.add(String(m.id));
+      });
+    }
+    if (syncedMealIds.size > 0 && Array.isArray(state.meals)) {
+      state.meals.forEach((m) => {
+        if (m && syncedMealIds.has(String(m.id)) && m._unsynced) {
+          delete m._unsynced;
+          changed = true;
+        }
+      });
+    }
+
+    const syncedActIds = new Set();
+    if (syncPayload?.activity?.id) syncedActIds.add(String(syncPayload.activity.id));
+    if (Array.isArray(syncPayload?.activities)) {
+      syncPayload.activities.forEach((a) => {
+        if (a?.id) syncedActIds.add(String(a.id));
+      });
+    }
+    if (syncedActIds.size > 0 && Array.isArray(state.activities)) {
+      state.activities.forEach((a) => {
+        if (a && syncedActIds.has(String(a.id)) && a._unsynced) {
+          delete a._unsynced;
+          changed = true;
+        }
+      });
+    }
+
+    if (changed) saveState();
+  }
+
+  function normalizeRemoteMeal(m) {
+    return {
+      id: String(m.id || generateId('meal')),
+      date: String(m.date || getLocalDateStr()),
+      time: String(m.time || ''),
+      category: normalizeCategory(m.category),
+      name: String(m.name || '未命名餐點'),
+      calories: Math.max(0, round1(m.calories)),
+      carbs: Math.max(0, round1(m.carbs)),
+      protein: Math.max(0, round1(m.protein)),
+      fat: Math.max(0, round1(m.fat)),
+      hiddenFatRisk: String(m.hiddenFatRisk || ''),
+      weightGrams: normalizeWeightGrams(m.weightGrams),
+      createdAt: Number(m.createdAt) || Date.now(),
+      updatedAt: Number(m.updatedAt) || 0
+    };
+  }
+
+  function normalizeRemoteActivity(a) {
+    return {
+      id: String(a.id || generateId('act')),
+      date: String(a.date || getLocalDateStr()),
+      time: String(a.time || ''),
+      type: String(a.type || 'other'),
+      label: String(a.label || '其他運動'),
+      icon: String(a.icon || '🏃'),
+      minutes: Math.max(0, Number(a.minutes) || 0),
+      calories: Math.max(0, Math.round(Number(a.calories) || 0)),
+      createdAt: Number(a.createdAt) || Date.now(),
+      updatedAt: Number(a.updatedAt) || 0
+    };
+  }
+
+  function mergeRecordListsUnion(localList, remoteList, normalizeFn, labelKey) {
+    const byId = new Map();
+    const fallbackSigToId = new Map();
+
+    const makeSig = (item) => {
+      const ts = Number(item.createdAt) || 0;
+      if (!ts) return '';
+      return `${item.date || ''}|${ts}|${String(item[labelKey] || '').trim()}`;
+    };
+
+    (Array.isArray(localList) ? localList : []).forEach((raw) => {
+      if (!raw) return;
+      const item = { ...raw };
+      const key = String(item.id || '').trim() || makeSig(item);
+      if (!key) return;
+      byId.set(key, item);
+      const sig = makeSig(item);
+      if (sig) fallbackSigToId.set(sig, key);
+    });
+
+    (Array.isArray(remoteList) ? remoteList : []).forEach((raw) => {
+      if (!raw) return;
+      const remoteItem = normalizeFn(raw);
+      const idKey = String(remoteItem.id || '').trim();
+      const sig = makeSig(remoteItem);
+      const matchedKey =
+        (idKey && byId.has(idKey) ? idKey : '') ||
+        (sig && fallbackSigToId.has(sig) ? fallbackSigToId.get(sig) : '');
+
+      if (matchedKey) {
+        const localItem = byId.get(matchedKey);
+        if (localItem && localItem._unsynced) {
+          // Preserve unsynced local edits/records — never silently overwrite
+          return;
+        }
+        const localUpdated = Number(localItem?.updatedAt) || 0;
+        const remoteUpdated = Number(remoteItem.updatedAt) || 0;
+        if (localUpdated > 0 && remoteUpdated > 0 && localUpdated > remoteUpdated) {
+          return;
+        }
+        byId.set(matchedKey, { ...localItem, ...remoteItem });
+      } else {
+        const insertKey = idKey || sig || generateId('rec');
+        byId.set(insertKey, remoteItem);
+        if (sig) fallbackSigToId.set(sig, insertKey);
+      }
+    });
+
+    return Array.from(byId.values()).sort((a, b) => {
+      const dateCmp = String(a.date || '').localeCompare(String(b.date || ''));
+      if (dateCmp !== 0) return dateCmp;
+      return (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0);
+    });
+  }
+
+  function mergePresetsUnion(localPresets, remotePresets) {
+    const merged = [];
+    const seenIds = new Set();
+    const seenNames = new Set();
+
+    const addOne = (p) => {
+      if (!p || !p.name) return;
+      const id = String(p.id || '').trim();
+      const nameKey = String(p.name).trim().toLowerCase();
+      if ((id && seenIds.has(id)) || seenNames.has(nameKey)) return;
+      if (id) seenIds.add(id);
+      seenNames.add(nameKey);
+      merged.push(p);
+    };
+
+    (Array.isArray(remotePresets) ? remotePresets : []).forEach(addOne);
+    (Array.isArray(localPresets) ? localPresets : []).forEach(addOne);
+    return merged;
+  }
+
   async function syncToSheet(syncPayload, { silent = true } = {}) {
+    if (!isValidUserId(getUserId())) {
+      updateSyncStatusUI('未選擇身分', '⚠️', false);
+      if (!silent) {
+        requireValidUserId({ alertUser: true, redirectToSettings: true });
+      }
+      return false;
+    }
+
     if (!isGasConfigured()) {
       updateSyncStatusUI('本機離線快取', '💾', false);
       return false;
@@ -387,6 +575,7 @@
         action: 'sync',
         ...syncPayload
       });
+      clearUnsyncedFlags(syncPayload);
       updateSyncStatusUI(`雲端已同步 ${getCurrentTimeStr()}`, '☁️', false);
       if (!silent) showToast('已同步至 Google 試算表');
       return true;
@@ -400,13 +589,26 @@
     }
   }
 
-  async function pullFromSheet({ silent = false } = {}) {
+  async function pullFromSheet({ silent = false, force = false } = {}) {
+    if (!isValidUserId(getUserId())) {
+      updateSyncStatusUI('未選擇身分', '⚠️', false);
+      if (!silent) {
+        requireValidUserId({ alertUser: true, redirectToSettings: true });
+      }
+      return false;
+    }
+
     if (!isGasConfigured()) {
       updateSyncStatusUI('本機離線快取', '💾', false);
       if (!silent) {
         showToast('請先至「設定」填寫 GAS 網址與通關密語');
         switchTab('settings');
       }
+      return false;
+    }
+
+    const now = Date.now();
+    if (!force && lastCloudPullAt > 0 && now - lastCloudPullAt < AUTO_PULL_COOLDOWN_MS) {
       return false;
     }
 
@@ -419,44 +621,27 @@
       const defaults = getDefaultState();
 
       if (Array.isArray(data.meals)) {
-        state.meals = data.meals.map((m) => ({
-          id: String(m.id || generateId('meal')),
-          date: String(m.date || getLocalDateStr()),
-          time: String(m.time || ''),
-          category: normalizeCategory(m.category),
-          name: String(m.name || '未命名餐點'),
-          calories: Math.max(0, round1(m.calories)),
-          carbs: Math.max(0, round1(m.carbs)),
-          protein: Math.max(0, round1(m.protein)),
-          fat: Math.max(0, round1(m.fat)),
-          hiddenFatRisk: String(m.hiddenFatRisk || ''),
-          weightGrams: normalizeWeightGrams(m.weightGrams),
-          createdAt: Number(m.createdAt) || Date.now()
-        }));
+        state.meals = mergeRecordListsUnion(state.meals, data.meals, normalizeRemoteMeal, 'name');
       }
 
       if (Array.isArray(data.activities)) {
-        state.activities = data.activities.map((a) => ({
-          id: String(a.id || generateId('act')),
-          date: String(a.date || getLocalDateStr()),
-          time: String(a.time || ''),
-          type: String(a.type || 'other'),
-          label: String(a.label || '其他運動'),
-          icon: String(a.icon || '🏃'),
-          minutes: Math.max(0, Number(a.minutes) || 0),
-          calories: Math.max(0, Math.round(Number(a.calories) || 0)),
-          createdAt: Number(a.createdAt) || Date.now()
-        }));
+        state.activities = mergeRecordListsUnion(
+          state.activities,
+          data.activities,
+          normalizeRemoteActivity,
+          'label'
+        );
       }
 
       if (data.profile && typeof data.profile === 'object') {
-        state.profile = { ...defaults.profile, ...data.profile };
+        state.profile = { ...defaults.profile, ...(state.profile || {}), ...data.profile };
       }
 
       if (Array.isArray(data.presets) && data.presets.length > 0) {
-        state.presets = data.presets;
+        state.presets = mergePresetsUnion(state.presets, data.presets);
       }
 
+      lastCloudPullAt = Date.now();
       saveState();
       updateSyncStatusUI(`雲端已同步 ${getCurrentTimeStr()}`, '☁️', false);
 
@@ -466,7 +651,7 @@
       if (activeTab === 'analytics') renderAnalytics();
       if (activeTab === 'settings') renderSettings();
 
-      if (!silent) showToast(`已同步「${getUserDisplayLabel()}」${state.meals.length} 筆紀錄`);
+      if (!silent) showToast(`已從雲端更新「${getUserDisplayLabel()}」（共 ${state.meals.length} 筆紀錄）`);
       return true;
     } catch (err) {
       console.warn('Pull from sheet failed (using local cache):', err);
@@ -476,6 +661,14 @@
     } finally {
       isSyncing = false;
     }
+  }
+
+  function triggerAutoPullIfEligible() {
+    if (document.visibilityState && document.visibilityState !== 'visible') return;
+    if (!isGasConfigured() || !isValidUserId(getUserId())) return;
+    if (isSyncing) return;
+    if (lastCloudPullAt > 0 && Date.now() - lastCloudPullAt < AUTO_PULL_COOLDOWN_MS) return;
+    pullFromSheet({ silent: true, force: false });
   }
 
   // -------------------- Safe HTML & Formatting --------------------
@@ -701,16 +894,23 @@
     const syncMeta = document.getElementById('overviewSyncMeta');
 
     if (userBadge) {
+      const hasValidUid = isValidUserId(uid);
       const isTest = uid === 'test';
-      userBadge.innerHTML = isTest
-        ? `<span>🧪</span><span>目前分流：${escapeHtml(label)}</span>`
-        : `<span>👤</span><span>目前分流：${escapeHtml(label)}</span>`;
-      userBadge.className = isTest
-        ? 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-bold bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800/70 text-amber-700 dark:text-amber-300'
-        : 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-semibold bg-white dark:bg-[#141D26] border border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-300';
+      if (!hasValidUid) {
+        userBadge.innerHTML = `<span>⚠️</span><span>尚未選擇身分（點此設定）</span>`;
+        userBadge.className =
+          'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-bold bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800/70 text-rose-700 dark:text-rose-300 cursor-pointer';
+      } else {
+        userBadge.innerHTML = isTest
+          ? `<span>🧪</span><span>目前分流：${escapeHtml(label)}</span>`
+          : `<span>👤</span><span>目前分流：${escapeHtml(label)}</span>`;
+        userBadge.className = isTest
+          ? 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-bold bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800/70 text-amber-700 dark:text-amber-300'
+          : 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-semibold bg-white dark:bg-[#141D26] border border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-300';
+      }
     }
     if (syncMeta) {
-      syncMeta.textContent = `Meals_${uid}`;
+      syncMeta.textContent = isValidUserId(uid) ? `Meals_${uid}` : '未綁定分頁';
     }
   }
 
@@ -885,8 +1085,10 @@
   }
 
   function addActivityRecord(typeId, minutes) {
+    if (!requireValidUserId({ alertUser: true })) return;
     const info = ACTIVITY_TYPES[typeId] || ACTIVITY_TYPES.other;
     const kcal = estimateActivityBurn(typeId, minutes);
+    const nowTs = Date.now();
     const entry = {
       id: generateId('act'),
       date: selectedDate,
@@ -896,7 +1098,9 @@
       icon: info.icon,
       minutes: Number(minutes) || 30,
       calories: kcal,
-      createdAt: Date.now()
+      createdAt: nowTs,
+      updatedAt: nowTs,
+      _unsynced: true
     };
     if (!Array.isArray(state.activities)) state.activities = [];
     state.activities.push(entry);
@@ -909,6 +1113,7 @@
   }
 
   function deleteActivityById(id) {
+    if (!requireValidUserId({ alertUser: true })) return;
     state.activities = (state.activities || []).filter((a) => a.id !== id);
     saveState();
     renderTodayActivityCard();
@@ -949,6 +1154,7 @@
   }
 
   function addMealToPresets(source) {
+    if (!requireValidUserId({ alertUser: true })) return false;
     const name = String(source?.name || '').trim();
     if (!name) {
       showToast('請先輸入餐點名稱');
@@ -1284,6 +1490,7 @@
   }
 
   function saveSingleMealFromForm({ keepOpenForNext = false } = {}) {
+    if (!requireValidUserId({ alertUser: true })) return false;
     const id = document.getElementById('mealFormId').value;
     const nameVal = document.getElementById('mealFormName').value.trim();
     const rawCal = document.getElementById('mealFormCalories').value.trim();
@@ -1324,7 +1531,7 @@
     if (id) {
       const idx = state.meals.findIndex((m) => m.id === id);
       if (idx !== -1) {
-        state.meals[idx] = { ...state.meals[idx], ...payload };
+        state.meals[idx] = { ...state.meals[idx], ...payload, updatedAt: Date.now(), _unsynced: true };
         saveState();
         selectedDate = payload.date;
         renderOverview();
@@ -1336,7 +1543,8 @@
     }
 
     selectedDate = payload.date;
-    addMealRecord(payload);
+    const created = addMealRecord(payload);
+    if (!created) return false;
 
     if (keepOpenForNext) {
       // Preserve same Date & Category; clear name, weight & nutrition to avoid mis-carrying previous grams
@@ -1488,6 +1696,7 @@
   }
 
   function commitBatchMeals() {
+    if (!requireValidUserId({ alertUser: true })) return;
     const selected = pendingBatchItems.filter((it) => it.checked);
     if (!selected.length) {
       showToast('請至少勾選 1 個項目');
@@ -1511,7 +1720,9 @@
       fat: Math.max(0, round1(item.fat)),
       hiddenFatRisk: item.tip || '',
       weightGrams: null,
-      createdAt: baseTs + idx
+      createdAt: baseTs + idx,
+      updatedAt: baseTs + idx,
+      _unsynced: true
     }));
 
     state.meals.push(...addedEntries);
@@ -1905,6 +2116,8 @@
   }
 
   function addMealRecord(mealObj) {
+    if (!requireValidUserId({ alertUser: true })) return null;
+    const nowTs = Date.now();
     const entry = {
       id: generateId('meal'),
       date: mealObj.date || selectedDate,
@@ -1917,7 +2130,9 @@
       fat: Math.max(0, round1(mealObj.fat)),
       hiddenFatRisk: String(mealObj.hiddenFatRisk || '').trim(),
       weightGrams: normalizeWeightGrams(mealObj.weightGrams),
-      createdAt: Date.now()
+      createdAt: nowTs,
+      updatedAt: nowTs,
+      _unsynced: true
     };
     state.meals.push(entry);
     saveState();
@@ -1930,6 +2145,7 @@
   }
 
   function deleteMealById(id) {
+    if (!requireValidUserId({ alertUser: true })) return;
     const target = state.meals.find((m) => m.id === id);
     if (!target) return;
     if (!confirm(`確定要刪除「${target.name}（${target.calories} kcal）」嗎？`)) return;
@@ -2822,12 +3038,13 @@ ${daySummaries}
     const gasUrl = getGasUrl();
     const passcode = getPasscode();
     const userId = getUserId();
+    const hasValidUid = isValidUserId(userId);
     const userLabel = getUserDisplayLabel(userId);
     const model = getGeminiModel();
-    const configured = Boolean(gasUrl && passcode);
+    const configured = Boolean(gasUrl && passcode && hasValidUid);
 
-    document.getElementById('inputUserId').value = userId;
-    updateUserIdPresetButtons(userId);
+    document.getElementById('inputUserId').value = hasValidUid ? userId : '';
+    updateUserIdPresetButtons(hasValidUid ? userId : '');
     document.getElementById('inputGasUrl').value = gasUrl;
     document.getElementById('inputPasscode').value = passcode;
     document.getElementById('selectGeminiModel').value = model;
@@ -2855,7 +3072,7 @@ ${daySummaries}
         modelHint.textContent = `工作表：Meals_${userId} · AI 模型：${model}`;
       }
     } else {
-      // First-time / unconfigured: always auto-expand inputs
+      // First-time / unconfigured or missing identity: always auto-expand inputs
       isGasSettingsUnlocked = false;
       lockedStatus.classList.add('hidden');
       configFields.classList.remove('hidden');
@@ -2863,7 +3080,10 @@ ${daySummaries}
       lockBtn.classList.add('hidden');
       badge.classList.remove('hidden');
 
-      if (gasUrl) {
+      if (!hasValidUid) {
+        badge.textContent = '請選擇使用者身分';
+        badge.className = 'text-sm font-semibold px-2.5 py-0.5 rounded-full bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 shrink-0';
+      } else if (gasUrl) {
         badge.textContent = '請輸入通關密語';
         badge.className = 'text-sm font-semibold px-2.5 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 shrink-0';
       } else {
@@ -2946,6 +3166,16 @@ ${daySummaries}
     const resultEl = document.getElementById('gasTestResult');
     const btn = document.getElementById('btnTestGas');
 
+    if (!isValidUserId(userId)) {
+      resultEl.className = 'rounded-xl p-3.5 text-sm leading-relaxed bg-rose-50 dark:bg-rose-950/50 text-rose-800 dark:text-rose-200 border border-rose-200 dark:border-rose-800';
+      resultEl.textContent = INVALID_USER_ID_MESSAGE;
+      resultEl.classList.remove('hidden');
+      showToast(INVALID_USER_ID_MESSAGE, 4500);
+      alert(INVALID_USER_ID_MESSAGE);
+      document.getElementById('inputUserId').focus();
+      return;
+    }
+
     if (!gasUrl || !passcode) {
       resultEl.className = 'rounded-xl p-3.5 text-sm leading-relaxed bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800';
       resultEl.textContent = '請先輸入「GAS 網頁應用程式網址」與「專屬通關密語」再測試連線。';
@@ -2987,7 +3217,8 @@ ${daySummaries}
       resultEl.classList.remove('hidden');
 
       // Pull latest sheet records right after verified connection
-      await pullFromSheet({ silent: true });
+      lastCloudPullAt = 0;
+      await pullFromSheet({ silent: true, force: true });
     } catch (err) {
       resultEl.className = 'rounded-xl p-3.5 text-sm leading-relaxed bg-rose-50 dark:bg-rose-950/50 text-rose-800 dark:text-rose-200 border border-rose-200 dark:border-rose-800';
       resultEl.textContent = `❌ 連線失敗：${err.message}`;
@@ -3021,6 +3252,10 @@ ${daySummaries}
 
   function importBackupJson(file) {
     if (!file) return;
+    if (!requireValidUserId({ alertUser: true })) {
+      document.getElementById('importJsonInput').value = '';
+      return;
+    }
     const reader = new FileReader();
     reader.onload = async () => {
       try {
@@ -3106,7 +3341,14 @@ ${daySummaries}
     });
 
     // Header actions
-    document.getElementById('btnHeaderSync').addEventListener('click', () => pullFromSheet({ silent: false }));
+    document.getElementById('btnHeaderSync').addEventListener('click', () => pullFromSheet({ silent: false, force: true }));
+    document.getElementById('headerSubtitle')?.addEventListener('click', () => pullFromSheet({ silent: false, force: true }));
+    document.getElementById('headerUserBadge')?.addEventListener('click', () => {
+      if (!isValidUserId(getUserId())) {
+        isGasSettingsUnlocked = true;
+        switchTab('settings');
+      }
+    });
     document.getElementById('btnThemeToggle').addEventListener('click', toggleQuickTheme);
     document.getElementById('btnQuickCamera').addEventListener('click', () => {
       switchTab('ai');
@@ -3186,7 +3428,7 @@ ${daySummaries}
       const item = latestRecommendations[idx];
       if (!item) return;
 
-      addMealRecord({
+      const created = addMealRecord({
         date: selectedDate,
         category: item.category,
         name: item.name,
@@ -3196,6 +3438,7 @@ ${daySummaries}
         fat: item.fat,
         hiddenFatRisk: item.tip
       });
+      if (!created) return;
       item.adopted = true;
       renderRecommendationResults(latestRecommendSummary, latestRecommendations);
       refreshRecommendStatusUI();
@@ -3209,7 +3452,7 @@ ${daySummaries}
       const preset = state.presets.find((p) => p.id === btn.dataset.quickPreset);
       if (!preset) return;
       const category = guessCategoryByTime();
-      addMealRecord({
+      const created = addMealRecord({
         date: selectedDate,
         category,
         name: preset.name,
@@ -3220,6 +3463,7 @@ ${daySummaries}
         fat: preset.fat,
         hiddenFatRisk: preset.hiddenFatRisk
       });
+      if (!created) return;
       showToast(`已記錄「${preset.name}」至${category}`);
     });
 
@@ -3431,7 +3675,7 @@ ${daySummaries}
         const meal = chatHistory[msgIdx]?.parsedMeals?.[mealIdx];
         if (!meal) return;
 
-        addMealRecord({
+        const created = addMealRecord({
           date: selectedDate,
           category: meal.category,
           name: meal.name,
@@ -3442,6 +3686,7 @@ ${daySummaries}
           hiddenFatRisk: meal.hiddenFatRisk,
           weightGrams: meal.weightGrams || null
         });
+        if (!created) return;
         meal.added = true;
         saveChatHistory();
         renderChatMessages();
@@ -3513,6 +3758,13 @@ ${daySummaries}
       const passcode = document.getElementById('inputPasscode').value.trim();
       const model = document.getElementById('selectGeminiModel').value;
 
+      if (!isValidUserId(userId)) {
+        showToast(INVALID_USER_ID_MESSAGE, 4500);
+        alert(INVALID_USER_ID_MESSAGE);
+        document.getElementById('inputUserId').focus();
+        return;
+      }
+
       localStorage.setItem(STORAGE_KEYS.USER_ID, userId);
 
       if (gasUrl) localStorage.setItem(STORAGE_KEYS.GAS_URL, gasUrl);
@@ -3525,6 +3777,7 @@ ${daySummaries}
 
       if (prevUserId !== userId) {
         state = loadState(userId);
+        lastCloudPullAt = 0;
       }
 
       isGasSettingsUnlocked = false;
@@ -3536,14 +3789,15 @@ ${daySummaries}
 
       const effectiveGasUrl = gasUrl || DEFAULT_GAS_URL;
       if (effectiveGasUrl && passcode) {
-        await pullFromSheet({ silent: false });
+        await pullFromSheet({ silent: false, force: true });
       } else {
         updateSyncStatusUI('本機離線快取', '💾', false);
       }
     });
     document.getElementById('btnTestGas').addEventListener('click', testGasConnection);
-    document.getElementById('btnPullCloud').addEventListener('click', () => pullFromSheet({ silent: false }));
+    document.getElementById('btnPullCloud').addEventListener('click', () => pullFromSheet({ silent: false, force: true }));
     document.getElementById('btnPushCloud').addEventListener('click', async () => {
+      if (!requireValidUserId({ alertUser: true })) return;
       if (!isGasConfigured()) {
         showToast('請先設定 GAS 網址與通關密語');
         return;
@@ -3564,6 +3818,7 @@ ${daySummaries}
 
     // Settings: Profile
     document.getElementById('btnSaveProfile').addEventListener('click', () => {
+      if (!requireValidUserId({ alertUser: true })) return;
       state.profile = {
         gender: document.getElementById('profileGender').value,
         age: Math.max(10, Number(document.getElementById('profileAge').value) || 49),
@@ -3588,7 +3843,7 @@ ${daySummaries}
         const preset = state.presets.find((p) => p.id === logBtn.dataset.logPreset);
         if (!preset) return;
         const category = guessCategoryByTime();
-        addMealRecord({
+        const created = addMealRecord({
           date: selectedDate,
           category,
           name: preset.name,
@@ -3599,6 +3854,7 @@ ${daySummaries}
           fat: preset.fat,
           hiddenFatRisk: preset.hiddenFatRisk
         });
+        if (!created) return;
         showToast(`已加入 ${formatShortDate(selectedDate)} ${category}「${preset.name}」`);
         return;
       }
@@ -3610,6 +3866,7 @@ ${daySummaries}
       }
       const delBtn = e.target.closest('[data-delete-preset]');
       if (delBtn) {
+        if (!requireValidUserId({ alertUser: true })) return;
         const preset = state.presets.find((p) => p.id === delBtn.dataset.deletePreset);
         if (!preset) return;
         if (!confirm(`確定要從基準庫刪除「${preset.name}」嗎？`)) return;
@@ -3624,6 +3881,7 @@ ${daySummaries}
 
     document.getElementById('presetForm').addEventListener('submit', (e) => {
       e.preventDefault();
+      if (!requireValidUserId({ alertUser: true })) return;
       const id = document.getElementById('presetFormId').value;
       const nameVal = document.getElementById('presetFormName').value.trim();
       const rawCal = document.getElementById('presetFormCalories').value.trim();
@@ -3685,6 +3943,7 @@ ${daySummaries}
       importBackupJson(e.target.files?.[0]);
     });
     document.getElementById('btnResetMeals').addEventListener('click', async () => {
+      if (!requireValidUserId({ alertUser: true })) return;
       const uid = getUserId();
       if (!confirm(`確定要清空目前分流「${getUserDisplayLabel(uid)}」（Meals_${uid}）的所有飲食紀錄嗎？建議先匯出 JSON 備份。`)) return;
       state.meals = [];
@@ -3693,6 +3952,16 @@ ${daySummaries}
       renderOverview();
       showToast('已清空所有飲食紀錄');
       await syncToSheet({ operation: 'replace_all', meals: [] }, { silent: true });
+    });
+
+    // Cross-device sync: auto-pull when tab returns to foreground / window regains focus (30s cooldown)
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        triggerAutoPullIfEligible();
+      }
+    });
+    window.addEventListener('focus', () => {
+      triggerAutoPullIfEligible();
     });
   }
 
@@ -3712,8 +3981,10 @@ ${daySummaries}
     renderChatMealTypeSelector();
     renderAiContextBar();
 
-    if (isGasConfigured()) {
-      pullFromSheet({ silent: true });
+    if (!isValidUserId(getUserId())) {
+      updateSyncStatusUI('未選擇身分', '⚠️', false);
+    } else if (isGasConfigured()) {
+      pullFromSheet({ silent: true, force: true });
     } else {
       updateSyncStatusUI('本機離線快取', '💾', false);
     }

@@ -59,13 +59,26 @@ const WORKOUT_HEADERS = [
   'updatedAt'
 ];
 
-function sanitizeUserId_(rawUserId) {
-  const cleaned = String(rawUserId || '')
+function cleanUserId_(rawUserId) {
+  return String(rawUserId || '')
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9_]/g, '')
     .slice(0, 32);
-  return cleaned || DEFAULT_USER_ID;
+}
+
+function requireValidUserId_(rawUserId) {
+  const cleaned = cleanUserId_(rawUserId);
+  if (!cleaned || cleaned === DEFAULT_USER_ID) {
+    throw new Error(
+      '尚未選擇有效的使用者身分（代號不可為空值或 default），已拒絕自動建立或寫入 Meals_default／Workouts_default 分頁。請先到設定頁點選「OCTAVIO」、「老婆」或「測試區」。'
+    );
+  }
+  return cleaned;
+}
+
+function sanitizeUserId_(rawUserId) {
+  return cleanUserId_(rawUserId);
 }
 
 function round1_(val) {
@@ -89,7 +102,7 @@ function doGet(e) {
       return jsonResponse_({ ok: false, error: auth.error });
     }
 
-    const userId = sanitizeUserId_(params.userId);
+    const userId = requireValidUserId_(params.userId);
     const action = (params.action || 'records').toLowerCase();
     if (action === 'ping') {
       return jsonResponse_(buildPingStatus_(userId));
@@ -132,10 +145,11 @@ function doPost(e) {
       return jsonResponse_({ ok: false, error: auth.error });
     }
 
-    const userId = sanitizeUserId_(payload.userId);
+    const rawUserId = payload.userId;
     const action = String(payload.action || '').toLowerCase();
 
     if (action === 'ping') {
+      const userId = requireValidUserId_(rawUserId);
       const status = buildPingStatus_(userId);
       if (payload.testGemini) {
         const testRes = callGeminiProxy_({
@@ -183,6 +197,7 @@ function doPost(e) {
     }
 
     if (action === 'sync') {
+      const userId = requireValidUserId_(rawUserId);
       const syncResult = handleSheetSync_(payload, userId);
       return jsonResponse_({
         ok: true,
@@ -217,7 +232,7 @@ function verifyPasscode_(incomingPasscode) {
 }
 
 function buildPingStatus_(userId) {
-  const uid = sanitizeUserId_(userId);
+  const uid = requireValidUserId_(userId);
   const props = PropertiesService.getScriptProperties();
   const hasGeminiKey = Boolean((props.getProperty('GEMINI_API_KEY') || '').trim());
   const ss = getBoundSpreadsheet_();
@@ -619,17 +634,17 @@ function ensureSheetWithHeaders_(ss, sheetName, headers) {
 }
 
 function ensureMealsSheet_(ss, userId) {
-  const uid = sanitizeUserId_(userId);
+  const uid = requireValidUserId_(userId);
   return ensureSheetWithHeaders_(ss, SHEET_MEALS_PREFIX + uid, MEAL_HEADERS);
 }
 
 function ensureWorkoutsSheet_(ss, userId) {
-  const uid = sanitizeUserId_(userId);
+  const uid = requireValidUserId_(userId);
   return ensureSheetWithHeaders_(ss, SHEET_WORKOUTS_PREFIX + uid, WORKOUT_HEADERS);
 }
 
 function ensureConfigSheet_(ss, userId) {
-  const uid = sanitizeUserId_(userId);
+  const uid = requireValidUserId_(userId);
   return ensureSheetWithHeaders_(ss, SHEET_CONFIG_PREFIX + uid, ['key', 'value', 'updatedAt']);
 }
 
@@ -677,7 +692,7 @@ function workoutToRow_(act) {
 }
 
 function readAllDataFromSheet_(userId) {
-  const uid = sanitizeUserId_(userId);
+  const uid = requireValidUserId_(userId);
   const ss = getBoundSpreadsheet_();
   const mealsSheet = ensureMealsSheet_(ss, uid);
   const workoutsSheet = ensureWorkoutsSheet_(ss, uid);
@@ -691,6 +706,7 @@ function readAllDataFromSheet_(userId) {
       const r = rows[i];
       if (!r[0] && !r[4]) continue;
       const w = Number(r[12]) > 0 ? round1_(r[12]) : null;
+      const updatedTs = r[11] ? new Date(r[11]).getTime() || 0 : 0;
       meals.push({
         id: String(r[0]),
         date: formatCellDate_(r[1]),
@@ -703,6 +719,7 @@ function readAllDataFromSheet_(userId) {
         fat: Math.max(0, round1_(r[8])),
         hiddenFatRisk: String(r[9] || ''),
         createdAt: Number(r[10]) || Date.now(),
+        updatedAt: updatedTs,
         weightGrams: w
       });
     }
@@ -715,6 +732,7 @@ function readAllDataFromSheet_(userId) {
     for (let i = 0; i < wRows.length; i++) {
       const r = wRows[i];
       if (!r[0] && !r[4]) continue;
+      const updatedTs = r[9] ? new Date(r[9]).getTime() || 0 : 0;
       activities.push({
         id: String(r[0]),
         date: formatCellDate_(r[1]),
@@ -724,7 +742,8 @@ function readAllDataFromSheet_(userId) {
         icon: String(r[5] || '🏃'),
         minutes: Number(r[6]) || 0,
         calories: Number(r[7]) || 0,
-        createdAt: Number(r[8]) || Date.now()
+        createdAt: Number(r[8]) || Date.now(),
+        updatedAt: updatedTs
       });
     }
   }
@@ -765,7 +784,7 @@ function upsertConfigKey_(configSheet, key, objValue) {
 }
 
 function handleSheetSync_(payload, userId) {
-  const uid = sanitizeUserId_(userId);
+  const uid = requireValidUserId_(userId);
   const lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
