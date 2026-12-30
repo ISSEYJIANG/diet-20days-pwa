@@ -295,9 +295,9 @@ function callGeminiProxy_(payload) {
   if (weightGrams > 0) {
     systemPrompt =
       (systemPrompt ? systemPrompt + '\n\n' : '') +
-      '【重要秤重依據】使用者已實際秤重，本份餐點／食材總重量為 ' +
+      '【重要秤重依據】使用者已實際秤重，本份餐點／食材實際食用重量為 ' +
       weightGrams +
-      ' 公克。請務必以這個實際克數為基準，精準換算熱量與蛋白質、碳水、脂肪，切勿忽略重量自行臆測份量。';
+      ' 公克。請務必以這個實際克數為基準（若附圖含「每 100 公克」或「每一份量」營養標示，請優先直接抄錄標示並依實際克數按比例精準換算），切勿忽略重量自行臆測份量。';
   }
   const temperature = typeof payload.temperature === 'number' ? payload.temperature : 0.35;
 
