@@ -919,12 +919,67 @@
             <span class="max-w-[165px] truncate">${escapeHtml(p.name)}</span>
           </div>
           <div class="text-sm text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
-            ${formatNumber(p.calories, 1)} kcal · 蛋 ${formatNumber(p.protein, 1)}g
+            ${formatNumber(p.calories, 1)} kcal · 蛋 ${formatNumber(p.protein, 1)}g${Number(p.weightGrams) > 0 ? ` · ${formatNumber(p.weightGrams, 1)}g` : ''}
           </div>
         </button>
       `
       )
       .join('');
+  }
+
+  function isMealInPresets(name) {
+    const target = String(name || '').trim().toLowerCase();
+    if (!target) return false;
+    return state.presets.some((p) => String(p.name || '').trim().toLowerCase() === target);
+  }
+
+  function addMealToPresets(source) {
+    const name = String(source?.name || '').trim();
+    if (!name) {
+      showToast('請先輸入餐點名稱');
+      return false;
+    }
+
+    const presetData = {
+      name,
+      category: normalizeCategory(source.category || guessCategoryByTime()),
+      weightGrams: normalizeWeightGrams(source.weightGrams),
+      calories: Math.max(0, round1(source.calories)),
+      carbs: Math.max(0, round1(source.carbs)),
+      protein: Math.max(0, round1(source.protein)),
+      fat: Math.max(0, round1(source.fat)),
+      hiddenFatRisk: String(source.hiddenFatRisk || '').trim()
+    };
+
+    const existingIdx = state.presets.findIndex(
+      (p) => String(p.name || '').trim().toLowerCase() === name.toLowerCase()
+    );
+
+    if (existingIdx !== -1) {
+      if (!confirm(`常吃餐點庫已有「${name}」，要以這筆數值覆蓋更新嗎？`)) {
+        return false;
+      }
+      state.presets[existingIdx] = { ...state.presets[existingIdx], ...presetData };
+      saveState();
+      renderQuickPresetsStrip();
+      renderPresetsList();
+      renderMealsList();
+      syncToSheet({ operation: 'config_only', presets: state.presets }, { silent: true });
+      showToast(`已更新常吃餐點快記：「${name}」`);
+      return true;
+    }
+
+    state.presets.unshift({
+      id: generateId('preset'),
+      ...presetData
+    });
+    saveState();
+    renderQuickPresetsStrip();
+    renderPresetsList();
+    renderMealsList();
+    syncToSheet({ operation: 'config_only', presets: state.presets }, { silent: true });
+    showToast(`已加入常吃餐點快記：「${name}」`);
+    return true;
   }
 
   function renderMealsList() {
@@ -967,6 +1022,8 @@
                       <span class="text-lg font-extrabold tabular-nums text-slate-900 dark:text-white leading-tight">${formatNumber(m.calories, 1)}</span>
                       <span class="block text-sm text-slate-400 leading-tight">kcal</span>
                     </div>
+                    <button type="button" data-fav-meal="${escapeHtml(m.id)}" aria-label="加入常吃餐點快記" title="${isMealInPresets(m.name) ? '已在常吃餐點快記（點擊可更新）' : '加入常吃餐點快記'}"
+                      class="w-9 h-9 rounded-lg ${isMealInPresets(m.name) ? 'bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 text-amber-500' : 'bg-slate-100 hover:bg-amber-50 dark:bg-slate-800 dark:hover:bg-amber-950/50 text-slate-400 hover:text-amber-500'} text-base flex items-center justify-center transition">${isMealInPresets(m.name) ? '★' : '☆'}</button>
                     <button type="button" data-edit-meal="${escapeHtml(m.id)}" aria-label="編輯餐點"
                       class="w-9 h-9 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-base flex items-center justify-center transition">✏️</button>
                     <button type="button" data-delete-meal="${escapeHtml(m.id)}" aria-label="刪除餐點"
@@ -1073,12 +1130,14 @@
     const btnSaveAndNext = document.getElementById('btnSaveAndNext');
     const btnCancelSingle = document.getElementById('btnMealCancelSingle');
     const btnSaveSingle = document.getElementById('btnSaveSingleMeal');
+    const btnAddToPresets = document.getElementById('btnAddMealToPresets');
 
     if (isEdit) {
       modeTabs.classList.add('hidden');
       setMealModalMode('single');
       btnSaveAndNext.classList.add('hidden');
       btnCancelSingle.classList.remove('hidden');
+      if (btnAddToPresets) btnAddToPresets.classList.remove('hidden');
       btnSaveSingle.textContent = '儲存修改';
 
       document.getElementById('mealFormId').value = meal.id;
@@ -1101,6 +1160,7 @@
       setMealModalMode('single');
       btnSaveAndNext.classList.remove('hidden');
       btnCancelSingle.classList.add('hidden');
+      if (btnAddToPresets) btnAddToPresets.classList.add('hidden');
       btnSaveSingle.textContent = '儲存';
 
       resetSingleMealFields();
@@ -1121,7 +1181,7 @@
       return false;
     }
 
-    if (rawCal === '') {
+    if (rawCal === '' || Number.isNaN(Number(rawCal))) {
       setMealNutritionFieldsVisible(true);
       showToast('請先點「✨ AI 自動估算」或輸入熱量數字');
       document.getElementById('mealFormCalories').focus();
@@ -2661,6 +2721,7 @@ ${daySummaries}
             <div class="flex items-center gap-1.5 flex-wrap">
               <span class="text-sm px-2 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold">${escapeHtml(p.category)}</span>
               <p class="text-base font-bold text-slate-900 dark:text-white truncate">${escapeHtml(p.name)}</p>
+              ${Number(p.weightGrams) > 0 ? `<span class="text-xs font-semibold px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 tabular-nums">⚖️ ${formatNumber(p.weightGrams, 1)}g</span>` : ''}
             </div>
             <p class="text-sm text-slate-500 dark:text-slate-400 tabular-nums mt-1">
               ${formatNumber(p.calories, 1)} kcal · 碳${formatNumber(p.carbs, 1)}g · 蛋${formatNumber(p.protein, 1)}g · 脂${formatNumber(p.fat, 1)}g
@@ -2686,6 +2747,9 @@ ${daySummaries}
     document.getElementById('presetFormId').value = isEdit ? preset.id : '';
     document.getElementById('presetFormName').value = isEdit ? preset.name : '';
     document.getElementById('presetFormCategory').value = isEdit ? normalizeCategory(preset.category) : '早餐';
+    const presetWeight = isEdit ? normalizeWeightGrams(preset.weightGrams) : null;
+    const presetWeightEl = document.getElementById('presetFormWeight');
+    if (presetWeightEl) presetWeightEl.value = presetWeight !== null ? presetWeight : '';
     document.getElementById('presetFormCalories').value = isEdit ? Math.max(0, round1(preset.calories)) : '';
     document.getElementById('presetFormProtein').value = isEdit ? Math.max(0, round1(preset.protein)) : 0;
     document.getElementById('presetFormCarbs').value = isEdit ? Math.max(0, round1(preset.carbs)) : 0;
@@ -2832,7 +2896,21 @@ ${daySummaries}
   }
 
   function registerServiceWorker() {
-    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+    if (!('serviceWorker' in navigator)) return;
+    const isLocalDev = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+    if (isLocalDev) {
+      // Avoid stale SW cache during local dev testing on localhost
+      navigator.serviceWorker.getRegistrations().then((regs) => {
+        regs.forEach((reg) => reg.unregister());
+      }).catch(() => {});
+      if ('caches' in window) {
+        caches.keys().then((keys) => {
+          keys.forEach((k) => caches.delete(k));
+        }).catch(() => {});
+      }
+      return;
+    }
+    if (location.protocol === 'https:') {
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('./sw.js').catch((err) => {
           console.warn('SW registration skipped:', err);
@@ -2956,6 +3034,7 @@ ${daySummaries}
         date: selectedDate,
         category,
         name: preset.name,
+        weightGrams: normalizeWeightGrams(preset.weightGrams),
         calories: preset.calories,
         carbs: preset.carbs,
         protein: preset.protein,
@@ -2970,6 +3049,12 @@ ${daySummaries}
       const addBtn = e.target.closest('[data-add-cat]');
       if (addBtn) {
         openMealModal(null, addBtn.dataset.addCat);
+        return;
+      }
+      const favBtn = e.target.closest('[data-fav-meal]');
+      if (favBtn) {
+        const meal = state.meals.find((m) => m.id === favBtn.dataset.favMeal);
+        if (meal) addMealToPresets(meal);
         return;
       }
       const editBtn = e.target.closest('[data-edit-meal]');
@@ -3006,6 +3091,31 @@ ${daySummaries}
     });
     document.getElementById('btnSaveAndNext').addEventListener('click', () => {
       saveSingleMealFromForm({ keepOpenForNext: true });
+    });
+    document.getElementById('btnAddMealToPresets')?.addEventListener('click', () => {
+      const rawCal = document.getElementById('mealFormCalories').value.trim();
+      const nameVal = document.getElementById('mealFormName').value.trim();
+      if (!nameVal) {
+        showToast('請先輸入餐點名稱');
+        document.getElementById('mealFormName').focus();
+        return;
+      }
+      if (rawCal === '' || Number.isNaN(Number(rawCal))) {
+        setMealNutritionFieldsVisible(true);
+        showToast('請先輸入熱量數字再加入常吃快記');
+        document.getElementById('mealFormCalories').focus();
+        return;
+      }
+      addMealToPresets({
+        name: nameVal,
+        category: document.getElementById('mealFormCategory').value,
+        weightGrams: document.getElementById('mealFormWeight')?.value,
+        calories: rawCal,
+        protein: document.getElementById('mealFormProtein').value,
+        carbs: document.getElementById('mealFormCarbs').value,
+        fat: document.getElementById('mealFormFat').value,
+        hiddenFatRisk: document.getElementById('mealFormHiddenFat').value
+      });
     });
 
     // Batch mode interactions
@@ -3147,20 +3257,7 @@ ${daySummaries}
         const mealIdx = Number(presetBtn.dataset.savePresetMeal);
         const meal = chatHistory[msgIdx]?.parsedMeals?.[mealIdx];
         if (!meal) return;
-
-        state.presets.unshift({
-          id: generateId('preset'),
-          name: meal.name,
-          category: meal.category,
-          calories: meal.calories,
-          carbs: meal.carbs,
-          protein: meal.protein,
-          fat: meal.fat,
-          hiddenFatRisk: meal.hiddenFatRisk
-        });
-        saveState();
-        syncToSheet({ operation: 'config_only', presets: state.presets }, { silent: true });
-        showToast(`已存入常吃餐點庫：「${meal.name}」`);
+        addMealToPresets(meal);
       }
     });
 
@@ -3297,6 +3394,7 @@ ${daySummaries}
           date: selectedDate,
           category,
           name: preset.name,
+          weightGrams: normalizeWeightGrams(preset.weightGrams),
           calories: preset.calories,
           carbs: preset.carbs,
           protein: preset.protein,
@@ -3329,10 +3427,24 @@ ${daySummaries}
     document.getElementById('presetForm').addEventListener('submit', (e) => {
       e.preventDefault();
       const id = document.getElementById('presetFormId').value;
+      const nameVal = document.getElementById('presetFormName').value.trim();
+      const rawCal = document.getElementById('presetFormCalories').value.trim();
+      if (!nameVal) {
+        showToast('請輸入常吃餐點名稱');
+        document.getElementById('presetFormName').focus();
+        return;
+      }
+      if (rawCal === '' || Number.isNaN(Number(rawCal))) {
+        showToast('請輸入熱量數字');
+        document.getElementById('presetFormCalories').focus();
+        return;
+      }
+      const rawWeight = (document.getElementById('presetFormWeight')?.value || '').trim();
       const payload = {
-        name: document.getElementById('presetFormName').value.trim(),
+        name: nameVal,
         category: document.getElementById('presetFormCategory').value,
-        calories: Math.max(0, round1(document.getElementById('presetFormCalories').value)),
+        weightGrams: rawWeight !== '' ? normalizeWeightGrams(rawWeight) : null,
+        calories: Math.max(0, round1(rawCal)),
         protein: Math.max(0, round1(document.getElementById('presetFormProtein').value)),
         carbs: Math.max(0, round1(document.getElementById('presetFormCarbs').value)),
         fat: Math.max(0, round1(document.getElementById('presetFormFat').value)),

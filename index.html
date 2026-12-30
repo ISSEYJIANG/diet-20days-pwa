@@ -817,7 +817,7 @@
         </button>
       </div>
 
-      <form id="mealForm" class="space-y-3.5">
+      <form id="mealForm" novalidate class="space-y-3.5">
         <input id="mealFormId" type="hidden" />
 
         <!-- Shared Date & Meal Category -->
@@ -864,7 +864,10 @@
 
           <!-- Collapsible Numeric Nutrition Fields -->
           <div id="mealNutritionFields" class="hidden space-y-3 pt-1 border-t border-slate-100 dark:border-slate-800">
-            <p class="text-sm font-semibold text-slate-500 dark:text-slate-400">營養數值確認區（AI 自動帶入，可自由微調）</p>
+            <div class="space-y-0.5">
+              <p class="text-sm font-semibold text-slate-500 dark:text-slate-400">營養數值確認區（AI 自動帶入，可自由微調）</p>
+              <p class="text-xs text-slate-400 dark:text-slate-500">數值支援至小數點後 1 位</p>
+            </div>
             <div class="grid grid-cols-2 gap-3">
               <div>
                 <label for="mealFormCalories" class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-1">熱量（kcal）</label>
@@ -888,6 +891,12 @@
               <input id="mealFormHiddenFat" type="text" placeholder="例如：清炒用油、滷汁、沙拉醬…" class="form-input" />
             </div>
           </div>
+
+          <!-- Edit-Mode Action: Save to Quick Presets -->
+          <button id="btnAddMealToPresets" type="button"
+            class="hidden w-full h-11 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 dark:hover:bg-amber-900/50 border border-amber-200/80 dark:border-amber-800/60 text-amber-700 dark:text-amber-300 text-[15px] font-bold inline-flex items-center justify-center gap-1.5 active:scale-[0.98] transition">
+            <span>★</span><span>加入常吃餐點快記</span>
+          </button>
 
           <!-- Single-Mode Save Bar: Save & Add Next + Save -->
           <div class="flex items-center gap-2.5 pt-2">
@@ -952,7 +961,7 @@
         <h3 id="presetModalTitle" class="text-lg font-bold text-slate-900 dark:text-white">新增常吃餐點</h3>
         <button type="button" data-close-modal="presetModal" class="w-9 h-9 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 text-base flex items-center justify-center">✕</button>
       </div>
-      <form id="presetForm" class="space-y-3.5 pt-3.5">
+      <form id="presetForm" novalidate class="space-y-3.5 pt-3.5">
         <input id="presetFormId" type="hidden" />
         <div class="grid grid-cols-3 gap-3">
           <div class="col-span-2">
@@ -969,7 +978,13 @@
             </select>
           </div>
         </div>
-        <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label for="presetFormWeight" class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-1">⚖️ 重量 (g) [選填]</label>
+          <input id="presetFormWeight" type="number" inputmode="decimal" min="0" max="5000" step="0.1" placeholder="例如 150" class="form-input tabular-nums" />
+        </div>
+        <div class="space-y-2">
+          <p class="text-xs text-slate-400 dark:text-slate-500">數值支援至小數點後 1 位</p>
+          <div class="grid grid-cols-2 gap-3">
           <div>
             <label for="presetFormCalories" class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-1">熱量（kcal）</label>
             <input id="presetFormCalories" type="number" inputmode="decimal" min="0" max="3000" step="0.1" required class="form-input tabular-nums" />
@@ -985,6 +1000,7 @@
           <div>
             <label for="presetFormFat" class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-1">脂肪（g）</label>
             <input id="presetFormFat" type="number" inputmode="decimal" min="0" max="200" step="0.1" value="0" class="form-input tabular-nums" />
+          </div>
           </div>
         </div>
         <div>
