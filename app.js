@@ -214,15 +214,22 @@
     return `${STORAGE_KEYS.STATE_PREFIX}${keySuffix}`;
   }
 
-  function requireValidUserId({ alertUser = true, redirectToSettings = false } = {}) {
+  function ensureUserSelected({ alertUser = true, redirectToSettings = true } = {}) {
     if (isValidUserId(getUserId())) return true;
     showToast(INVALID_USER_ID_MESSAGE, 4500);
     if (alertUser) {
       alert(INVALID_USER_ID_MESSAGE);
     }
     if (redirectToSettings) {
+      closeModal('mealModal');
+      closeModal('presetModal');
+      closeModal('recommendModal');
       isGasSettingsUnlocked = true;
       switchTab('settings');
+      const uidGroup = document.getElementById('userIdPresetGroup');
+      if (uidGroup) {
+        uidGroup.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
     }
     return false;
   }
@@ -252,6 +259,10 @@
   }
 
   function saveState() {
+    if (!isValidUserId(getUserId())) {
+      console.warn('Blocked saveState: no valid userId selected.');
+      return;
+    }
     try {
       localStorage.setItem(getStateStorageKey(getUserId()), JSON.stringify(state));
     } catch (err) {
@@ -558,7 +569,7 @@
     if (!isValidUserId(getUserId())) {
       updateSyncStatusUI('未選擇身分', '⚠️', false);
       if (!silent) {
-        requireValidUserId({ alertUser: true, redirectToSettings: true });
+        ensureUserSelected({ alertUser: true, redirectToSettings: true });
       }
       return false;
     }
@@ -593,7 +604,7 @@
     if (!isValidUserId(getUserId())) {
       updateSyncStatusUI('未選擇身分', '⚠️', false);
       if (!silent) {
-        requireValidUserId({ alertUser: true, redirectToSettings: true });
+        ensureUserSelected({ alertUser: true, redirectToSettings: true });
       }
       return false;
     }
@@ -1085,7 +1096,7 @@
   }
 
   function addActivityRecord(typeId, minutes) {
-    if (!requireValidUserId({ alertUser: true })) return;
+    if (!ensureUserSelected()) return;
     const info = ACTIVITY_TYPES[typeId] || ACTIVITY_TYPES.other;
     const kcal = estimateActivityBurn(typeId, minutes);
     const nowTs = Date.now();
@@ -1113,7 +1124,7 @@
   }
 
   function deleteActivityById(id) {
-    if (!requireValidUserId({ alertUser: true })) return;
+    if (!ensureUserSelected()) return;
     state.activities = (state.activities || []).filter((a) => a.id !== id);
     saveState();
     renderTodayActivityCard();
@@ -1154,7 +1165,7 @@
   }
 
   function addMealToPresets(source) {
-    if (!requireValidUserId({ alertUser: true })) return false;
+    if (!ensureUserSelected()) return false;
     const name = String(source?.name || '').trim();
     if (!name) {
       showToast('請先輸入餐點名稱');
@@ -1437,6 +1448,7 @@
   }
 
   function openMealModal(meal = null, defaultCat = null) {
+    if (!ensureUserSelected()) return;
     const isEdit = Boolean(meal);
     clearMealModalPhotos();
     document.getElementById('mealModalTitle').textContent = isEdit ? '編輯餐點紀錄' : '新增餐點';
@@ -1490,7 +1502,7 @@
   }
 
   function saveSingleMealFromForm({ keepOpenForNext = false } = {}) {
-    if (!requireValidUserId({ alertUser: true })) return false;
+    if (!ensureUserSelected()) return false;
     const id = document.getElementById('mealFormId').value;
     const nameVal = document.getElementById('mealFormName').value.trim();
     const rawCal = document.getElementById('mealFormCalories').value.trim();
@@ -1611,6 +1623,7 @@
   }
 
   async function analyzeBatchMealWithAi() {
+    if (!ensureUserSelected()) return;
     const inputEl = document.getElementById('mealBatchInput');
     const batchText = (inputEl.value || '').trim();
     const mealType = document.getElementById('mealFormCategory').value || '午餐';
@@ -1696,7 +1709,7 @@
   }
 
   function commitBatchMeals() {
-    if (!requireValidUserId({ alertUser: true })) return;
+    if (!ensureUserSelected()) return;
     const selected = pendingBatchItems.filter((it) => it.checked);
     if (!selected.length) {
       showToast('請至少勾選 1 個項目');
@@ -1740,6 +1753,7 @@
   }
 
   async function estimateMealWithAi() {
+    if (!ensureUserSelected()) return;
     const nameInput = document.getElementById('mealFormName');
     const weightInput = document.getElementById('mealFormWeight');
     const mealText = (nameInput.value || '').trim();
@@ -2050,6 +2064,7 @@
   }
 
   async function runNextMealRecommend() {
+    if (!ensureUserSelected()) return;
     if (!isGasConfigured()) {
       closeModal('recommendModal');
       showToast('請先至「設定」輸入專屬通關密語');
@@ -2116,7 +2131,7 @@
   }
 
   function addMealRecord(mealObj) {
-    if (!requireValidUserId({ alertUser: true })) return null;
+    if (!ensureUserSelected()) return null;
     const nowTs = Date.now();
     const entry = {
       id: generateId('meal'),
@@ -2145,7 +2160,7 @@
   }
 
   function deleteMealById(id) {
-    if (!requireValidUserId({ alertUser: true })) return;
+    if (!ensureUserSelected()) return;
     const target = state.meals.find((m) => m.id === id);
     if (!target) return;
     if (!confirm(`確定要刪除「${target.name}（${target.calories} kcal）」嗎？`)) return;
@@ -2510,6 +2525,7 @@ ${presetsSummary}
 
   async function sendChatMessage(overrideText = null) {
     if (isAiLoading) return;
+    if (!ensureUserSelected()) return;
 
     if (!isGasConfigured()) {
       showToast('請先至「設定」輸入專屬通關密語');
@@ -2911,6 +2927,7 @@ ${presetsSummary}
   }
 
   async function generateAiReport(type) {
+    if (!ensureUserSelected()) return;
     if (!isGasConfigured()) {
       showToast('請先至「設定」輸入 GAS 網址與通關密語');
       switchTab('settings');
@@ -3252,7 +3269,7 @@ ${daySummaries}
 
   function importBackupJson(file) {
     if (!file) return;
-    if (!requireValidUserId({ alertUser: true })) {
+    if (!ensureUserSelected()) {
       document.getElementById('importJsonInput').value = '';
       return;
     }
@@ -3797,7 +3814,7 @@ ${daySummaries}
     document.getElementById('btnTestGas').addEventListener('click', testGasConnection);
     document.getElementById('btnPullCloud').addEventListener('click', () => pullFromSheet({ silent: false, force: true }));
     document.getElementById('btnPushCloud').addEventListener('click', async () => {
-      if (!requireValidUserId({ alertUser: true })) return;
+      if (!ensureUserSelected()) return;
       if (!isGasConfigured()) {
         showToast('請先設定 GAS 網址與通關密語');
         return;
@@ -3818,7 +3835,7 @@ ${daySummaries}
 
     // Settings: Profile
     document.getElementById('btnSaveProfile').addEventListener('click', () => {
-      if (!requireValidUserId({ alertUser: true })) return;
+      if (!ensureUserSelected()) return;
       state.profile = {
         gender: document.getElementById('profileGender').value,
         age: Math.max(10, Number(document.getElementById('profileAge').value) || 49),
@@ -3866,7 +3883,7 @@ ${daySummaries}
       }
       const delBtn = e.target.closest('[data-delete-preset]');
       if (delBtn) {
-        if (!requireValidUserId({ alertUser: true })) return;
+        if (!ensureUserSelected()) return;
         const preset = state.presets.find((p) => p.id === delBtn.dataset.deletePreset);
         if (!preset) return;
         if (!confirm(`確定要從基準庫刪除「${preset.name}」嗎？`)) return;
@@ -3881,7 +3898,7 @@ ${daySummaries}
 
     document.getElementById('presetForm').addEventListener('submit', (e) => {
       e.preventDefault();
-      if (!requireValidUserId({ alertUser: true })) return;
+      if (!ensureUserSelected()) return;
       const id = document.getElementById('presetFormId').value;
       const nameVal = document.getElementById('presetFormName').value.trim();
       const rawCal = document.getElementById('presetFormCalories').value.trim();
@@ -3943,7 +3960,7 @@ ${daySummaries}
       importBackupJson(e.target.files?.[0]);
     });
     document.getElementById('btnResetMeals').addEventListener('click', async () => {
-      if (!requireValidUserId({ alertUser: true })) return;
+      if (!ensureUserSelected()) return;
       const uid = getUserId();
       if (!confirm(`確定要清空目前分流「${getUserDisplayLabel(uid)}」（Meals_${uid}）的所有飲食紀錄嗎？建議先匯出 JSON 備份。`)) return;
       state.meals = [];
