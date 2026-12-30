@@ -68,6 +68,13 @@ function sanitizeUserId_(rawUserId) {
   return cleaned || DEFAULT_USER_ID;
 }
 
+function round1_(val) {
+  const n = Number(val);
+  if (!isFinite(n)) return 0;
+  const sign = n < 0 ? -1 : 1;
+  return (sign * Math.round((Math.abs(n) + 1e-12) * 10)) / 10;
+}
+
 // -------------------- HTTP Entry Points --------------------
 
 /**
@@ -260,7 +267,7 @@ function callGeminiProxy_(payload) {
     contents = [{ role: 'user', parts: parts }];
   }
 
-  const weightGrams = Number(payload.weightGrams) > 0 ? Math.round(Number(payload.weightGrams)) : 0;
+  const weightGrams = Number(payload.weightGrams) > 0 ? round1_(payload.weightGrams) : 0;
   let systemPrompt = payload.systemPrompt || getFallbackSystemPrompt_();
   if (weightGrams > 0) {
     systemPrompt =
@@ -430,10 +437,10 @@ function handleRecommendMeal_(payload) {
     return {
       name: String(item.name || '均衡輕食餐').trim(),
       category: String(item.category || defaultCat).trim(),
-      calories: Math.max(0, Math.round(Number(item.calories) || 0)),
-      protein: Math.max(0, Number((Number(item.protein) || 0).toFixed(1))),
-      carbs: Math.max(0, Number((Number(item.carbs) || 0).toFixed(1))),
-      fat: Math.max(0, Number((Number(item.fat) || 0).toFixed(1))),
+      calories: Math.max(0, round1_(item.calories)),
+      protein: Math.max(0, round1_(item.protein)),
+      carbs: Math.max(0, round1_(item.carbs)),
+      fat: Math.max(0, round1_(item.fat)),
       reason: String(item.reason || '').trim(),
       tip: String(item.tip || '').trim(),
       mapQuery: String(item.mapQuery || item.name || '健康餐盒').trim()
@@ -534,10 +541,10 @@ function handleAnalyzeBatch_(payload) {
     .map(function (it) {
       return {
         name: String(it.name || '未命名食物').trim(),
-        calories: Math.max(0, Math.round(Number(it.calories) || 0)),
-        protein: Math.max(0, Number((Number(it.protein) || 0).toFixed(1))),
-        carbs: Math.max(0, Number((Number(it.carbs) || 0).toFixed(1))),
-        fat: Math.max(0, Number((Number(it.fat) || 0).toFixed(1))),
+        calories: Math.max(0, round1_(it.calories)),
+        protein: Math.max(0, round1_(it.protein)),
+        carbs: Math.max(0, round1_(it.carbs)),
+        fat: Math.max(0, round1_(it.fat)),
         tip: String(it.tip || it.hiddenFatRisk || '').trim()
       };
     });
@@ -612,17 +619,17 @@ function formatCellDate_(val) {
 
 function mealToRow_(meal) {
   const nowIso = new Date().toISOString();
-  const weightVal = Number(meal.weightGrams) > 0 ? Math.round(Number(meal.weightGrams)) : '';
+  const weightVal = Number(meal.weightGrams) > 0 ? round1_(meal.weightGrams) : '';
   return [
     String(meal.id || ''),
     String(meal.date || ''),
     String(meal.time || ''),
     String(meal.category || '點心'),
     String(meal.name || ''),
-    Number(meal.calories) || 0,
-    Number(meal.carbs) || 0,
-    Number(meal.protein) || 0,
-    Number(meal.fat) || 0,
+    Math.max(0, round1_(meal.calories)),
+    Math.max(0, round1_(meal.carbs)),
+    Math.max(0, round1_(meal.protein)),
+    Math.max(0, round1_(meal.fat)),
     String(meal.hiddenFatRisk || ''),
     Number(meal.createdAt) || Date.now(),
     nowIso,
@@ -660,17 +667,17 @@ function readAllDataFromSheet_(userId) {
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
       if (!r[0] && !r[4]) continue;
-      const w = Number(r[12]) > 0 ? Math.round(Number(r[12])) : null;
+      const w = Number(r[12]) > 0 ? round1_(r[12]) : null;
       meals.push({
         id: String(r[0]),
         date: formatCellDate_(r[1]),
         time: String(r[2] || ''),
         category: String(r[3] || '點心'),
         name: String(r[4] || ''),
-        calories: Number(r[5]) || 0,
-        carbs: Number(r[6]) || 0,
-        protein: Number(r[7]) || 0,
-        fat: Number(r[8]) || 0,
+        calories: Math.max(0, round1_(r[5])),
+        carbs: Math.max(0, round1_(r[6])),
+        protein: Math.max(0, round1_(r[7])),
+        fat: Math.max(0, round1_(r[8])),
         hiddenFatRisk: String(r[9] || ''),
         createdAt: Number(r[10]) || Date.now(),
         weightGrams: w

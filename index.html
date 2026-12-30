@@ -408,7 +408,7 @@
             <label for="chatWeightInput" class="text-sm font-semibold text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0">
               ⚖️ 重量 (g) [選填]
             </label>
-            <input id="chatWeightInput" type="number" inputmode="numeric" min="0" max="5000" step="1"
+            <input id="chatWeightInput" type="number" inputmode="decimal" min="0" max="5000" step="0.1"
               placeholder="例如 150"
               class="form-input flex-1 !py-2 tabular-nums" />
           </div>
@@ -846,7 +846,7 @@
             </div>
             <div>
               <label for="mealFormWeight" class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-1">⚖️ 重量 (g) [選填]</label>
-              <input id="mealFormWeight" type="number" inputmode="numeric" min="0" max="5000" step="1" placeholder="例如 150" class="form-input tabular-nums" />
+              <input id="mealFormWeight" type="number" inputmode="decimal" min="0" max="5000" step="0.1" placeholder="例如 150" class="form-input tabular-nums" />
             </div>
             <button id="btnAiEstimateMeal" type="button"
               class="w-full h-12 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 disabled:opacity-50 active:scale-[0.98] text-white text-base font-bold inline-flex items-center justify-center gap-1.5 shadow-sm shadow-emerald-500/20 transition">
@@ -868,19 +868,19 @@
             <div class="grid grid-cols-2 gap-3">
               <div>
                 <label for="mealFormCalories" class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-1">熱量（kcal）</label>
-                <input id="mealFormCalories" type="number" min="0" max="5000" step="1" placeholder="選填 / AI 帶入" class="form-input tabular-nums" />
+                <input id="mealFormCalories" type="number" inputmode="decimal" min="0" max="5000" step="0.1" placeholder="選填 / AI 帶入" class="form-input tabular-nums" />
               </div>
               <div>
                 <label for="mealFormProtein" class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-1">蛋白質（g）</label>
-                <input id="mealFormProtein" type="number" min="0" max="500" step="0.5" value="0" class="form-input tabular-nums" />
+                <input id="mealFormProtein" type="number" inputmode="decimal" min="0" max="500" step="0.1" value="0" class="form-input tabular-nums" />
               </div>
               <div>
                 <label for="mealFormCarbs" class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-1">碳水（g）</label>
-                <input id="mealFormCarbs" type="number" min="0" max="1000" step="0.5" value="0" class="form-input tabular-nums" />
+                <input id="mealFormCarbs" type="number" inputmode="decimal" min="0" max="1000" step="0.1" value="0" class="form-input tabular-nums" />
               </div>
               <div>
                 <label for="mealFormFat" class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-1">脂肪（g）</label>
-                <input id="mealFormFat" type="number" min="0" max="500" step="0.5" value="0" class="form-input tabular-nums" />
+                <input id="mealFormFat" type="number" inputmode="decimal" min="0" max="500" step="0.1" value="0" class="form-input tabular-nums" />
               </div>
             </div>
             <div>
@@ -972,19 +972,19 @@
         <div class="grid grid-cols-2 gap-3">
           <div>
             <label for="presetFormCalories" class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-1">熱量（kcal）</label>
-            <input id="presetFormCalories" type="number" min="0" max="3000" step="1" required class="form-input tabular-nums" />
+            <input id="presetFormCalories" type="number" inputmode="decimal" min="0" max="3000" step="0.1" required class="form-input tabular-nums" />
           </div>
           <div>
             <label for="presetFormProtein" class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-1">蛋白質（g）</label>
-            <input id="presetFormProtein" type="number" min="0" max="200" step="0.5" value="0" class="form-input tabular-nums" />
+            <input id="presetFormProtein" type="number" inputmode="decimal" min="0" max="200" step="0.1" value="0" class="form-input tabular-nums" />
           </div>
           <div>
             <label for="presetFormCarbs" class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-1">碳水（g）</label>
-            <input id="presetFormCarbs" type="number" min="0" max="500" step="0.5" value="0" class="form-input tabular-nums" />
+            <input id="presetFormCarbs" type="number" inputmode="decimal" min="0" max="500" step="0.1" value="0" class="form-input tabular-nums" />
           </div>
           <div>
             <label for="presetFormFat" class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-1">脂肪（g）</label>
-            <input id="presetFormFat" type="number" min="0" max="200" step="0.5" value="0" class="form-input tabular-nums" />
+            <input id="presetFormFat" type="number" inputmode="decimal" min="0" max="200" step="0.1" value="0" class="form-input tabular-nums" />
           </div>
         </div>
         <div>

@@ -362,7 +362,7 @@
       imageBase64,
       imageMime,
       mealType: mealType || null,
-      weightGrams: Number(weightGrams) > 0 ? Math.round(Number(weightGrams)) : null,
+      weightGrams: normalizeWeightGrams(weightGrams),
       temperature
     });
     if (!data.text) {
@@ -422,12 +422,12 @@
           time: String(m.time || ''),
           category: normalizeCategory(m.category),
           name: String(m.name || '未命名餐點'),
-          calories: Math.max(0, Math.round(Number(m.calories) || 0)),
-          carbs: Math.max(0, Number((Number(m.carbs) || 0).toFixed(1))),
-          protein: Math.max(0, Number((Number(m.protein) || 0).toFixed(1))),
-          fat: Math.max(0, Number((Number(m.fat) || 0).toFixed(1))),
+          calories: Math.max(0, round1(m.calories)),
+          carbs: Math.max(0, round1(m.carbs)),
+          protein: Math.max(0, round1(m.protein)),
+          fat: Math.max(0, round1(m.fat)),
           hiddenFatRisk: String(m.hiddenFatRisk || ''),
-          weightGrams: Number(m.weightGrams) > 0 ? Math.round(Number(m.weightGrams)) : null,
+          weightGrams: normalizeWeightGrams(m.weightGrams),
           createdAt: Number(m.createdAt) || Date.now()
         }));
       }
@@ -543,6 +543,18 @@
     const n = Number(num) || 0;
     if (decimals === 0) return Math.round(n).toLocaleString('zh-TW');
     return Number(n.toFixed(decimals)).toLocaleString('zh-TW');
+  }
+
+  function round1(num) {
+    const n = Number(num);
+    if (!Number.isFinite(n)) return 0;
+    const sign = n < 0 ? -1 : 1;
+    return (sign * Math.round((Math.abs(n) + Number.EPSILON) * 10)) / 10;
+  }
+
+  function normalizeWeightGrams(val) {
+    const n = Number(val);
+    return Number.isFinite(n) && n > 0 ? round1(n) : null;
   }
 
   function showToast(message) {
@@ -907,7 +919,7 @@
             <span class="max-w-[165px] truncate">${escapeHtml(p.name)}</span>
           </div>
           <div class="text-sm text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
-            ${formatNumber(p.calories)} kcal · 蛋 ${formatNumber(p.protein, 1)}g
+            ${formatNumber(p.calories, 1)} kcal · 蛋 ${formatNumber(p.protein, 1)}g
           </div>
         </button>
       `
@@ -934,7 +946,7 @@
                   <div class="min-w-0 flex-1">
                     <div class="flex items-center gap-2 flex-wrap">
                       <p class="text-base font-bold text-slate-900 dark:text-white leading-snug">${escapeHtml(m.name)}</p>
-                      ${Number(m.weightGrams) > 0 ? `<span class="text-sm font-semibold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 tabular-nums">⚖️ ${Math.round(Number(m.weightGrams))}g</span>` : ''}
+                      ${Number(m.weightGrams) > 0 ? `<span class="text-sm font-semibold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 tabular-nums">⚖️ ${formatNumber(m.weightGrams, 1)}g</span>` : ''}
                       ${m.time ? `<span class="text-sm text-slate-400 tabular-nums">${escapeHtml(m.time)}</span>` : ''}
                     </div>
                     <p class="text-sm text-slate-500 dark:text-slate-400 tabular-nums mt-1">
@@ -952,7 +964,7 @@
                   </div>
                   <div class="flex items-center gap-1.5 shrink-0">
                     <div class="text-right mr-1">
-                      <span class="text-lg font-extrabold tabular-nums text-slate-900 dark:text-white leading-tight">${formatNumber(m.calories)}</span>
+                      <span class="text-lg font-extrabold tabular-nums text-slate-900 dark:text-white leading-tight">${formatNumber(m.calories, 1)}</span>
                       <span class="block text-sm text-slate-400 leading-tight">kcal</span>
                     </div>
                     <button type="button" data-edit-meal="${escapeHtml(m.id)}" aria-label="編輯餐點"
@@ -1071,11 +1083,12 @@
 
       document.getElementById('mealFormId').value = meal.id;
       document.getElementById('mealFormName').value = meal.name;
-      document.getElementById('mealFormWeight').value = Number(meal.weightGrams) > 0 ? Math.round(Number(meal.weightGrams)) : '';
-      document.getElementById('mealFormCalories').value = meal.calories;
-      document.getElementById('mealFormProtein').value = meal.protein;
-      document.getElementById('mealFormCarbs').value = meal.carbs;
-      document.getElementById('mealFormFat').value = meal.fat;
+      const normalizedWeight = normalizeWeightGrams(meal.weightGrams);
+      document.getElementById('mealFormWeight').value = normalizedWeight !== null ? normalizedWeight : '';
+      document.getElementById('mealFormCalories').value = Math.max(0, round1(meal.calories));
+      document.getElementById('mealFormProtein').value = Math.max(0, round1(meal.protein));
+      document.getElementById('mealFormCarbs').value = Math.max(0, round1(meal.carbs));
+      document.getElementById('mealFormFat').value = Math.max(0, round1(meal.fat));
       document.getElementById('mealFormHiddenFat').value = meal.hiddenFatRisk || '';
       const tipBox = document.getElementById('mealAiTipBox');
       if (tipBox) {
@@ -1116,16 +1129,16 @@
     }
 
     const rawWeightVal = (document.getElementById('mealFormWeight')?.value || '').trim();
-    const weightGrams = rawWeightVal !== '' && Number(rawWeightVal) > 0 ? Math.round(Number(rawWeightVal)) : null;
+    const weightGrams = rawWeightVal !== '' ? normalizeWeightGrams(rawWeightVal) : null;
 
     const payload = {
       date: document.getElementById('mealFormDate').value || selectedDate,
       category: document.getElementById('mealFormCategory').value,
       name: nameVal,
-      calories: Math.max(0, Math.round(Number(rawCal) || 0)),
-      protein: Math.max(0, Number(document.getElementById('mealFormProtein').value) || 0),
-      carbs: Math.max(0, Number(document.getElementById('mealFormCarbs').value) || 0),
-      fat: Math.max(0, Number(document.getElementById('mealFormFat').value) || 0),
+      calories: Math.max(0, round1(rawCal)),
+      protein: Math.max(0, round1(document.getElementById('mealFormProtein').value)),
+      carbs: Math.max(0, round1(document.getElementById('mealFormCarbs').value)),
+      fat: Math.max(0, round1(document.getElementById('mealFormFat').value)),
       hiddenFatRisk: document.getElementById('mealFormHiddenFat').value.trim(),
       weightGrams
     };
@@ -1179,7 +1192,7 @@
           <div class="flex-1 min-w-0">
             <div class="flex items-start justify-between gap-2">
               <p class="text-base font-bold text-slate-900 dark:text-white leading-snug">${escapeHtml(item.name)}</p>
-              <span class="text-lg font-extrabold tabular-nums text-emerald-600 dark:text-emerald-400 whitespace-nowrap shrink-0">${formatNumber(item.calories)} <span class="text-sm font-normal text-slate-400">kcal</span></span>
+              <span class="text-lg font-extrabold tabular-nums text-emerald-600 dark:text-emerald-400 whitespace-nowrap shrink-0">${formatNumber(item.calories, 1)} <span class="text-sm font-normal text-slate-400">kcal</span></span>
             </div>
             <p class="text-sm text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
               蛋 ${formatNumber(item.protein, 1)}g · 碳 ${formatNumber(item.carbs, 1)}g · 脂 ${formatNumber(item.fat, 1)}g
@@ -1260,10 +1273,10 @@
 
       pendingBatchItems = list.map((it) => ({
         name: String(it.name || '未命名食物').trim(),
-        calories: Math.max(0, Math.round(Number(it.calories) || 0)),
-        protein: Math.max(0, Number((Number(it.protein) || 0).toFixed(1))),
-        carbs: Math.max(0, Number((Number(it.carbs) || 0).toFixed(1))),
-        fat: Math.max(0, Number((Number(it.fat) || 0).toFixed(1))),
+        calories: Math.max(0, round1(it.calories)),
+        protein: Math.max(0, round1(it.protein)),
+        carbs: Math.max(0, round1(it.carbs)),
+        fat: Math.max(0, round1(it.fat)),
         tip: String(it.tip || '').trim(),
         checked: true
       }));
@@ -1314,10 +1327,10 @@
       time: nowTime,
       category: targetCategory,
       name: item.name,
-      calories: Math.max(0, Math.round(Number(item.calories) || 0)),
-      carbs: Math.max(0, Number((Number(item.carbs) || 0).toFixed(1))),
-      protein: Math.max(0, Number((Number(item.protein) || 0).toFixed(1))),
-      fat: Math.max(0, Number((Number(item.fat) || 0).toFixed(1))),
+      calories: Math.max(0, round1(item.calories)),
+      carbs: Math.max(0, round1(item.carbs)),
+      protein: Math.max(0, round1(item.protein)),
+      fat: Math.max(0, round1(item.fat)),
       hiddenFatRisk: item.tip || '',
       weightGrams: null,
       createdAt: baseTs + idx
@@ -1342,7 +1355,7 @@
     const mealText = (nameInput.value || '').trim();
     const category = document.getElementById('mealFormCategory').value || '午餐';
     const rawWeight = (document.getElementById('mealFormWeight')?.value || '').trim();
-    const weightGrams = rawWeight !== '' && Number(rawWeight) > 0 ? Math.round(Number(rawWeight)) : null;
+    const weightGrams = rawWeight !== '' ? normalizeWeightGrams(rawWeight) : null;
 
     if (!mealText) {
       showToast('請先輸入餐點內容，例如：鮪魚蛋餅＋無糖豆漿');
@@ -1424,10 +1437,10 @@
       }
 
       const item = Array.isArray(parsed.meals) && parsed.meals.length ? parsed.meals[0] : parsed;
-      const calories = Math.max(0, Math.round(Number(item.calories) || 0));
-      const protein = Math.max(0, Number((Number(item.protein) || 0).toFixed(1)));
-      const carbs = Math.max(0, Number((Number(item.carbs) || 0).toFixed(1)));
-      const fat = Math.max(0, Number((Number(item.fat) || 0).toFixed(1)));
+      const calories = Math.max(0, round1(item.calories));
+      const protein = Math.max(0, round1(item.protein));
+      const carbs = Math.max(0, round1(item.carbs));
+      const fat = Math.max(0, round1(item.fat));
       const hiddenFatRisk = String(item.hiddenFatRisk || '').trim();
       const nutritionTip = String(item.nutritionTip || '').trim();
 
@@ -1624,10 +1637,10 @@
       latestRecommendations = list.map((item) => ({
         name: String(item.name || '均衡輕食餐').trim(),
         category: normalizeCategory(item.category || mealType),
-        calories: Math.max(0, Math.round(Number(item.calories) || 0)),
-        protein: Math.max(0, Number((Number(item.protein) || 0).toFixed(1))),
-        carbs: Math.max(0, Number((Number(item.carbs) || 0).toFixed(1))),
-        fat: Math.max(0, Number((Number(item.fat) || 0).toFixed(1))),
+        calories: Math.max(0, round1(item.calories)),
+        protein: Math.max(0, round1(item.protein)),
+        carbs: Math.max(0, round1(item.carbs)),
+        fat: Math.max(0, round1(item.fat)),
         reason: String(item.reason || '').trim(),
         tip: String(item.tip || '').trim(),
         mapQuery: String(item.mapQuery || item.name || '').trim(),
@@ -1659,12 +1672,12 @@
       time: mealObj.time || getCurrentTimeStr(),
       category: normalizeCategory(mealObj.category),
       name: String(mealObj.name || '未命名餐點').trim(),
-      calories: Math.max(0, Math.round(Number(mealObj.calories) || 0)),
-      carbs: Math.max(0, Number((Number(mealObj.carbs) || 0).toFixed(1))),
-      protein: Math.max(0, Number((Number(mealObj.protein) || 0).toFixed(1))),
-      fat: Math.max(0, Number((Number(mealObj.fat) || 0).toFixed(1))),
+      calories: Math.max(0, round1(mealObj.calories)),
+      carbs: Math.max(0, round1(mealObj.carbs)),
+      protein: Math.max(0, round1(mealObj.protein)),
+      fat: Math.max(0, round1(mealObj.fat)),
       hiddenFatRisk: String(mealObj.hiddenFatRisk || '').trim(),
-      weightGrams: Number(mealObj.weightGrams) > 0 ? Math.round(Number(mealObj.weightGrams)) : null,
+      weightGrams: normalizeWeightGrams(mealObj.weightGrams),
       createdAt: Date.now()
     };
     state.meals.push(entry);
@@ -1869,10 +1882,10 @@ ${presetsSummary}
             uid: generateId('ai_m'),
             name: String(item.name).trim(),
             category: normalizeCategory(item.category),
-            calories: Math.max(0, Math.round(Number(item.calories) || 0)),
-            carbs: Math.max(0, Number((Number(item.carbs) || 0).toFixed(1))),
-            protein: Math.max(0, Number((Number(item.protein) || 0).toFixed(1))),
-            fat: Math.max(0, Number((Number(item.fat) || 0).toFixed(1))),
+            calories: Math.max(0, round1(item.calories)),
+            carbs: Math.max(0, round1(item.carbs)),
+            protein: Math.max(0, round1(item.protein)),
+            fat: Math.max(0, round1(item.fat)),
             hiddenFatRisk: String(item.hiddenFatRisk || '').trim(),
             added: false
           }));
@@ -1936,7 +1949,7 @@ ${presetsSummary}
                   msg.mealType || Number(msg.weightGrams) > 0
                     ? `<div class="flex items-center gap-1.5 flex-wrap">
                         ${msg.mealType ? `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/20 text-white text-sm font-bold">🍽️ ${escapeHtml(msg.mealType)}</span>` : ''}
-                        ${Number(msg.weightGrams) > 0 ? `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/20 text-white text-sm font-bold tabular-nums">⚖️ 實秤 ${Math.round(Number(msg.weightGrams))}g</span>` : ''}
+                        ${Number(msg.weightGrams) > 0 ? `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/20 text-white text-sm font-bold tabular-nums">⚖️ 實秤 ${formatNumber(msg.weightGrams, 1)}g</span>` : ''}
                       </div>`
                     : ''
                 }
@@ -1958,7 +1971,7 @@ ${presetsSummary}
                       <div class="rounded-xl bg-slate-50 dark:bg-[#0E151D] border border-slate-200/80 dark:border-slate-700/70 p-3.5 space-y-2.5">
                         <div class="flex items-start justify-between gap-2">
                           <div class="min-w-0">
-                            <p class="text-base font-bold text-slate-900 dark:text-white leading-snug">${escapeHtml(m.name)}${Number(m.weightGrams) > 0 ? ` <span class="text-sm font-semibold text-emerald-700 dark:text-emerald-300 tabular-nums">(⚖️ ${Math.round(Number(m.weightGrams))}g)</span>` : ''}</p>
+                            <p class="text-base font-bold text-slate-900 dark:text-white leading-snug">${escapeHtml(m.name)}${Number(m.weightGrams) > 0 ? ` <span class="text-sm font-semibold text-emerald-700 dark:text-emerald-300 tabular-nums">(⚖️ ${formatNumber(m.weightGrams, 1)}g)</span>` : ''}</p>
                             <div class="flex items-center gap-1.5 flex-wrap mt-2">
                               <span class="text-[15px] font-semibold text-slate-600 dark:text-slate-300 whitespace-nowrap">將記錄至：</span>
                               <select data-ai-cat-msg="${msgIdx}" data-ai-cat-meal="${mealIdx}"
@@ -2055,7 +2068,7 @@ ${presetsSummary}
     const weightEl = document.getElementById('chatWeightInput');
     const userText = (overrideText !== null ? overrideText : inputEl.value).trim();
     const rawWeight = (weightEl?.value || '').trim();
-    const weightGrams = rawWeight !== '' && Number(rawWeight) > 0 ? Math.round(Number(rawWeight)) : null;
+    const weightGrams = rawWeight !== '' ? normalizeWeightGrams(rawWeight) : null;
     const imgPayload = pendingImage ? { ...pendingImage } : null;
 
     if (!userText && !imgPayload) {
@@ -2650,7 +2663,7 @@ ${daySummaries}
               <p class="text-base font-bold text-slate-900 dark:text-white truncate">${escapeHtml(p.name)}</p>
             </div>
             <p class="text-sm text-slate-500 dark:text-slate-400 tabular-nums mt-1">
-              ${formatNumber(p.calories)} kcal · 碳${formatNumber(p.carbs, 1)}g · 蛋${formatNumber(p.protein, 1)}g · 脂${formatNumber(p.fat, 1)}g
+              ${formatNumber(p.calories, 1)} kcal · 碳${formatNumber(p.carbs, 1)}g · 蛋${formatNumber(p.protein, 1)}g · 脂${formatNumber(p.fat, 1)}g
             </p>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
@@ -2673,10 +2686,10 @@ ${daySummaries}
     document.getElementById('presetFormId').value = isEdit ? preset.id : '';
     document.getElementById('presetFormName').value = isEdit ? preset.name : '';
     document.getElementById('presetFormCategory').value = isEdit ? normalizeCategory(preset.category) : '早餐';
-    document.getElementById('presetFormCalories').value = isEdit ? preset.calories : '';
-    document.getElementById('presetFormProtein').value = isEdit ? preset.protein : 0;
-    document.getElementById('presetFormCarbs').value = isEdit ? preset.carbs : 0;
-    document.getElementById('presetFormFat').value = isEdit ? preset.fat : 0;
+    document.getElementById('presetFormCalories').value = isEdit ? Math.max(0, round1(preset.calories)) : '';
+    document.getElementById('presetFormProtein').value = isEdit ? Math.max(0, round1(preset.protein)) : 0;
+    document.getElementById('presetFormCarbs').value = isEdit ? Math.max(0, round1(preset.carbs)) : 0;
+    document.getElementById('presetFormFat').value = isEdit ? Math.max(0, round1(preset.fat)) : 0;
     document.getElementById('presetFormHiddenFat').value = isEdit ? preset.hiddenFatRisk || '' : '';
     openModal('presetModal');
   }
@@ -2938,9 +2951,10 @@ ${daySummaries}
       if (!btn) return;
       const preset = state.presets.find((p) => p.id === btn.dataset.quickPreset);
       if (!preset) return;
+      const category = guessCategoryByTime();
       addMealRecord({
         date: selectedDate,
-        category: preset.category,
+        category,
         name: preset.name,
         calories: preset.calories,
         carbs: preset.carbs,
@@ -2948,7 +2962,7 @@ ${daySummaries}
         fat: preset.fat,
         hiddenFatRisk: preset.hiddenFatRisk
       });
-      showToast(`已記錄「${preset.name}」`);
+      showToast(`已記錄「${preset.name}」至${category}`);
     });
 
     // Meals container delegation
@@ -3278,9 +3292,10 @@ ${daySummaries}
       if (logBtn) {
         const preset = state.presets.find((p) => p.id === logBtn.dataset.logPreset);
         if (!preset) return;
+        const category = guessCategoryByTime();
         addMealRecord({
           date: selectedDate,
-          category: preset.category,
+          category,
           name: preset.name,
           calories: preset.calories,
           carbs: preset.carbs,
@@ -3288,7 +3303,7 @@ ${daySummaries}
           fat: preset.fat,
           hiddenFatRisk: preset.hiddenFatRisk
         });
-        showToast(`已加入 ${formatShortDate(selectedDate)}「${preset.name}」`);
+        showToast(`已加入 ${formatShortDate(selectedDate)} ${category}「${preset.name}」`);
         return;
       }
       const editBtn = e.target.closest('[data-edit-preset]');
@@ -3317,10 +3332,10 @@ ${daySummaries}
       const payload = {
         name: document.getElementById('presetFormName').value.trim(),
         category: document.getElementById('presetFormCategory').value,
-        calories: Math.max(0, Math.round(Number(document.getElementById('presetFormCalories').value) || 0)),
-        protein: Math.max(0, Number(document.getElementById('presetFormProtein').value) || 0),
-        carbs: Math.max(0, Number(document.getElementById('presetFormCarbs').value) || 0),
-        fat: Math.max(0, Number(document.getElementById('presetFormFat').value) || 0),
+        calories: Math.max(0, round1(document.getElementById('presetFormCalories').value)),
+        protein: Math.max(0, round1(document.getElementById('presetFormProtein').value)),
+        carbs: Math.max(0, round1(document.getElementById('presetFormCarbs').value)),
+        fat: Math.max(0, round1(document.getElementById('presetFormFat').value)),
         hiddenFatRisk: document.getElementById('presetFormHiddenFat').value.trim()
       };
       if (id) {
