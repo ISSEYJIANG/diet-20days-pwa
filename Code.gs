@@ -6,7 +6,7 @@
  * 1. 安全保護 GEMINI_API_KEY（僅存於指令碼屬性，前端完全不接觸）
  * 2. 簡易通關密語驗證（APP_PASSCODE，由指令碼屬性讀取）
  * 3. doPost(e):
- *    - action: 'analyze' -> 接收文字與 Base64 圖片，代為呼叫 Gemini API 分析餐點／產出報表
+ *    - action: 'analyze' -> 接收文字與單張／多張 Base64 圖片，代為呼叫 Gemini API 分析餐點／產出報表
  *    - action: 'sync'    -> 將新增、更新或刪除的飲食紀錄與設定同步至綁定的 Google 試算表
  *    - action: 'ping'    -> 測試網址、通關密語、試算表權限與 Gemini Key 設定狀態
  * 4. doGet(e):
@@ -250,11 +250,34 @@ function callGeminiProxy_(payload) {
   const requestedModel = String(payload.model || DEFAULT_GEMINI_MODEL).trim();
   const model = ALLOWED_MODELS.indexOf(requestedModel) !== -1 ? requestedModel : DEFAULT_GEMINI_MODEL;
 
-  // 支援前端傳送完整多輪 contents，或簡易單輪 text + imageBase64
+  // 支援前端傳送完整多輪 contents，或簡易單輪 text + images 陣列／單張 imageBase64（向下相容）
   let contents = Array.isArray(payload.contents) && payload.contents.length ? payload.contents : null;
   if (!contents) {
     const parts = [];
-    if (payload.imageBase64) {
+    if (Array.isArray(payload.images) && payload.images.length) {
+      for (let i = 0; i < payload.images.length; i++) {
+        const img = payload.images[i];
+        if (!img) continue;
+        const rawData =
+          typeof img === 'string'
+            ? img.trim()
+            : String(img.base64 || img.data || img.imageBase64 || '').trim();
+        const base64Data = rawData.replace(/^data:[^;]+;base64,/, '');
+        if (!base64Data) continue;
+        const dataUrlMimeMatch = rawData.match(/^data:([^;]+);base64,/);
+        const mimeType =
+          (typeof img === 'object' &&
+            String(img.mimeType || img.mime_type || img.imageMime || '').trim()) ||
+          (dataUrlMimeMatch && dataUrlMimeMatch[1]) ||
+          'image/jpeg';
+        parts.push({
+          inline_data: {
+            mime_type: mimeType,
+            data: base64Data
+          }
+        });
+      }
+    } else if (payload.imageBase64) {
       parts.push({
         inline_data: {
           mime_type: payload.imageMime || 'image/jpeg',

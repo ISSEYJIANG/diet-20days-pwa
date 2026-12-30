@@ -162,6 +162,8 @@
   let activeTab = 'overview';
   let analyticsRange = 7;
   let pendingImage = null; // { base64, mimeType, previewUrl, thumbUrl, infoText }
+  const MAX_MEAL_MODAL_PHOTOS = 5;
+  let pendingMealPhotos = []; // Array of { base64, mimeType, previewUrl, thumbUrl, infoText }
   let isAiLoading = false;
   let isSyncing = false;
   let isGasSettingsUnlocked = false;
@@ -352,7 +354,7 @@
     return data;
   }
 
-  async function callGeminiViaGas({ model, systemPrompt, contents, text, imageBase64, imageMime, weightGrams = null, mealType = null, temperature = 0.35 }) {
+  async function callGeminiViaGas({ model, systemPrompt, contents, text, imageBase64, imageMime, images, weightGrams = null, mealType = null, temperature = 0.35 }) {
     const data = await callGasPost({
       action: 'analyze',
       model: model || getGeminiModel(),
@@ -361,6 +363,7 @@
       text,
       imageBase64,
       imageMime,
+      images,
       mealType: mealType || null,
       weightGrams: normalizeWeightGrams(weightGrams),
       temperature
@@ -1084,6 +1087,93 @@
   function closeModal(modalId) {
     const el = document.getElementById(modalId);
     if (el) el.classList.add('hidden');
+    if (modalId === 'mealModal') {
+      clearMealModalPhotos();
+    }
+  }
+
+  function renderMealModalPhotos() {
+    const bar = document.getElementById('mealPhotoPreviewBar');
+    const list = document.getElementById('mealPhotoPreviewList');
+    if (!bar || !list) return;
+
+    if (!pendingMealPhotos.length) {
+      bar.classList.add('hidden');
+      list.innerHTML = '';
+      return;
+    }
+
+    bar.classList.remove('hidden');
+    list.innerHTML = pendingMealPhotos
+      .map(
+        (photo, idx) => `
+        <div class="meal-photo-thumb">
+          <img src="${photo.thumbUrl || photo.previewUrl}" alt="餐點照片 ${idx + 1}" />
+          <button type="button" data-remove-meal-photo="${idx}" aria-label="移除第 ${idx + 1} 張照片" class="meal-photo-remove-btn">×</button>
+        </div>
+      `
+      )
+      .join('');
+  }
+
+  function clearMealModalPhotos() {
+    pendingMealPhotos = [];
+    const camInput = document.getElementById('mealCameraInput');
+    const galInput = document.getElementById('mealGalleryInput');
+    if (camInput) camInput.value = '';
+    if (galInput) galInput.value = '';
+    renderMealModalPhotos();
+  }
+
+  function removeMealModalPhoto(idx) {
+    if (!Number.isInteger(idx) || idx < 0 || idx >= pendingMealPhotos.length) return;
+    pendingMealPhotos.splice(idx, 1);
+    renderMealModalPhotos();
+  }
+
+  async function handleMealModalPhotoFiles(fileList) {
+    const files = Array.from(fileList || []).filter((f) => f && (!f.type || f.type.startsWith('image/')));
+    if (!files.length) return;
+
+    const remainingSlots = MAX_MEAL_MODAL_PHOTOS - pendingMealPhotos.length;
+    if (remainingSlots <= 0) {
+      showToast(`最多可同時附上 ${MAX_MEAL_MODAL_PHOTOS} 張照片，請先移除不需要的照片`);
+      return;
+    }
+
+    const truncated = files.length > remainingSlots;
+    const toProcess = files.slice(0, remainingSlots);
+    const btnTake = document.getElementById('btnMealTakePhoto');
+    const btnUpload = document.getElementById('btnMealUploadPhotos');
+    if (btnTake) btnTake.disabled = true;
+    if (btnUpload) btnUpload.disabled = true;
+
+    try {
+      showToast(toProcess.length > 1 ? `正在壓縮 ${toProcess.length} 張照片…` : '正在壓縮照片…');
+      let addedCount = 0;
+      for (const file of toProcess) {
+        try {
+          const compressed = await compressImageFile(file);
+          pendingMealPhotos.push(compressed);
+          addedCount += 1;
+        } catch (err) {
+          console.error('Meal modal image compress failed:', err);
+        }
+      }
+
+      renderMealModalPhotos();
+
+      if (addedCount === 0) {
+        showToast('照片處理失敗，請重新選取');
+      } else if (truncated) {
+        showToast(`已加入 ${addedCount} 張照片（上限 ${MAX_MEAL_MODAL_PHOTOS} 張）`);
+      } else {
+        showToast(`已加入 ${addedCount} 張照片（共 ${pendingMealPhotos.length} 張），點「✨ AI 估算」即可辨識`);
+      }
+    } finally {
+      if (btnTake) btnTake.disabled = false;
+      if (btnUpload) btnUpload.disabled = false;
+    }
   }
 
   function setMealNutritionFieldsVisible(visible) {
@@ -1116,6 +1206,7 @@
     document.getElementById('mealFormCarbs').value = 0;
     document.getElementById('mealFormFat').value = 0;
     document.getElementById('mealFormHiddenFat').value = '';
+    clearMealModalPhotos();
     const tipBox = document.getElementById('mealAiTipBox');
     if (tipBox) {
       tipBox.classList.add('hidden');
@@ -1141,6 +1232,7 @@
 
   function openMealModal(meal = null, defaultCat = null) {
     const isEdit = Boolean(meal);
+    clearMealModalPhotos();
     document.getElementById('mealModalTitle').textContent = isEdit ? '編輯餐點紀錄' : '新增餐點';
     document.getElementById('mealFormDate').value = isEdit ? meal.date : selectedDate;
     document.getElementById('mealFormCategory').value = isEdit
@@ -1204,7 +1296,7 @@
 
     if (rawCal === '' || Number.isNaN(Number(rawCal))) {
       setMealNutritionFieldsVisible(true);
-      showToast('請先點「✨ AI 自動估算」或輸入熱量數字');
+      showToast('請先點「✨ AI 估算」或輸入熱量數字');
       document.getElementById('mealFormCalories').focus();
       return false;
     }
@@ -1438,13 +1530,15 @@
 
   async function estimateMealWithAi() {
     const nameInput = document.getElementById('mealFormName');
+    const weightInput = document.getElementById('mealFormWeight');
     const mealText = (nameInput.value || '').trim();
     const category = document.getElementById('mealFormCategory').value || '午餐';
-    const rawWeight = (document.getElementById('mealFormWeight')?.value || '').trim();
+    const rawWeight = (weightInput?.value || '').trim();
     const weightGrams = rawWeight !== '' ? normalizeWeightGrams(rawWeight) : null;
+    const hasPhotos = pendingMealPhotos.length > 0;
 
-    if (!mealText) {
-      showToast('請先輸入餐點內容，例如：鮪魚蛋餅＋無糖豆漿');
+    if (!mealText && !hasPhotos) {
+      showToast('請先輸入餐點名稱，或拍照／上傳照片後再估算');
       nameInput.focus();
       return;
     }
@@ -1459,10 +1553,14 @@
     }
 
     const btn = document.getElementById('btnAiEstimateMeal');
+    const btnTake = document.getElementById('btnMealTakePhoto');
+    const btnUpload = document.getElementById('btnMealUploadPhotos');
     const tipBox = document.getElementById('mealAiTipBox');
     const originalHtml = btn.innerHTML;
     btn.disabled = true;
-    btn.innerHTML = '<span>⏳</span><span>AI 正在估算熱量與營養素…</span>';
+    if (btnTake) btnTake.disabled = true;
+    if (btnUpload) btnUpload.disabled = true;
+    btn.innerHTML = '<span>⏳</span><span>AI 估算中…</span>';
 
     try {
       const p = state.profile;
@@ -1473,10 +1571,13 @@
         : '（無）';
 
       const systemPrompt = [
-        '你是熟悉台灣常見餐點、早餐店、便當、超商與外食份量的減脂營養師（繁體中文）。',
-        '使用者正在「快速記餐表單」輸入純文字餐點內容，希望直接獲得最務實的熱量與三大營養素估算值（不要反問問題，直接依台灣常見標準份量給出合理估算）。',
+        '你是熟悉台灣常見餐點、早餐店、便當、超商、包裝食品營養標示與外食份量的減脂營養師（繁體中文）。',
+        '使用者正在「單筆快速記餐表單」透過純文字、單張或多張餐點／營養標示照片、或照片搭配文字與實秤重量，希望直接獲得最務實的熱量與三大營養素估算值（不要反問問題，直接綜合所有資訊給出合理估算）。',
+        '若附上多張照片（例如餐點外觀＋營養標示表，或主食＋配菜／飲品），請綜合所有照片整體估算為本筆紀錄的總數值；若有清楚的營養標示表，請優先依據標示數值並配合實際食用份量或實秤克數精準換算。',
         '請嚴格只輸出合法 JSON（不可加上多餘說明文字），格式如下：',
         '{',
+        '  "name": "辨識或整理後的簡潔餐點名稱（繁體中文，25字內）",',
+        '  "weightGrams": null,',
         '  "calories": 480,',
         '  "protein": 24,',
         '  "carbs": 46,',
@@ -1484,30 +1585,58 @@
         '  "hiddenFatRisk": "中等：蛋餅煎油與鮪魚美乃滋含隱形油脂（15～30字內）",',
         '  "nutritionTip": "一句溫暖客觀、零批判的營養小提醒（35字內，點出優點或下餐微調建議）"',
         '}',
-        '規則：calories、protein、carbs、fat 必須為純數字。'
+        '規則：',
+        '1. calories、protein、carbs、fat 必須為純數字（最多小數點後 1 位）。',
+        '2. name 務必回傳清楚簡潔的繁體中文餐點名稱（特別是使用者僅上傳照片未填名稱時）。',
+        '3. weightGrams：若使用者已提供實秤克數請回傳該數字；若包裝／營養標示明確標示本份總淨重（公克）可回傳該數字；否則回傳 null。'
       ].join('\n');
 
-      const userPrompt = [
+      const userPromptParts = [
         `使用者基準：${p.gender} / ${p.age}歲 / ${p.height}cm / ${p.weight}kg，每日上限 ${p.calorieLimit} kcal，蛋白質目標 ${p.proteinTarget}g。`,
         `常吃餐點庫參考：\n${presetsHint}`,
         `本次餐別：${category}`,
-        `餐點內容：${mealText}`,
+        mealText
+          ? `餐點名稱／文字補充：${mealText}`
+          : '餐點名稱／文字補充：（未填寫文字，請直接依附圖辨識餐點名稱、份量與營養數值）'
+      ];
+
+      if (hasPhotos) {
+        userPromptParts.push(
+          `【附圖資訊】使用者共附上 ${pendingMealPhotos.length} 張照片，請綜合檢視每一張照片（包含餐點實物份量與任何包裝／營養標示表）後估算。`
+        );
+      }
+
+      userPromptParts.push(
         weightGrams
           ? `【實秤重量】使用者已實際秤重，本份餐點／食材總重量為 ${weightGrams} 公克。請務必以這個實際克數為基準精準換算熱量與蛋白質、碳水、脂肪。`
-          : '（未填寫秤重克數，請依台灣常見標準份量估算）',
-        '請立刻回傳估算 JSON。'
-      ].join('\n\n');
+          : '（未填寫秤重克數，請依照片份量、營養標示或台灣常見標準份量估算）'
+      );
+      userPromptParts.push('請立刻回傳估算 JSON。');
 
-      const data = await callGasPost({
+      const imagesPayload = pendingMealPhotos.map((img) => ({
+        base64: img.base64,
+        mimeType: img.mimeType || 'image/jpeg'
+      }));
+
+      const requestPayload = {
         action: 'analyze',
         model: getGeminiModel(),
-        image: null,
         weightGrams,
-        text: userPrompt,
+        text: userPromptParts.join('\n\n'),
         systemPrompt,
         temperature: 0.25,
         responseMimeType: 'application/json'
-      });
+      };
+
+      if (imagesPayload.length > 0) {
+        requestPayload.images = imagesPayload;
+        if (imagesPayload.length === 1) {
+          requestPayload.imageBase64 = imagesPayload[0].base64;
+          requestPayload.imageMime = imagesPayload[0].mimeType;
+        }
+      }
+
+      const data = await callGasPost(requestPayload);
 
       let rawText = String(data.text || '').trim();
       const fenceMatch = rawText.match(/```(?:json)?\s*([\s\S]*?)```/i);
@@ -1523,13 +1652,25 @@
       }
 
       const item = Array.isArray(parsed.meals) && parsed.meals.length ? parsed.meals[0] : parsed;
+      const aiName = String(item.name || '').trim();
       const calories = Math.max(0, round1(item.calories));
       const protein = Math.max(0, round1(item.protein));
       const carbs = Math.max(0, round1(item.carbs));
       const fat = Math.max(0, round1(item.fat));
+      const aiWeight = normalizeWeightGrams(item.weightGrams);
       const hiddenFatRisk = String(item.hiddenFatRisk || '').trim();
       const nutritionTip = String(item.nutritionTip || '').trim();
 
+      if (!mealText && aiName) {
+        nameInput.value = aiName;
+      }
+      if (weightInput) {
+        if (weightGrams) {
+          weightInput.value = round1(weightGrams);
+        } else if (aiWeight !== null) {
+          weightInput.value = aiWeight;
+        }
+      }
       document.getElementById('mealFormCalories').value = calories;
       document.getElementById('mealFormProtein').value = protein;
       document.getElementById('mealFormCarbs').value = carbs;
@@ -1546,7 +1687,7 @@
         tipBox.classList.remove('hidden');
       }
 
-      showToast(`✨ AI 估算完成（約 ${calories} kcal），確認後按「儲存紀錄」`);
+      showToast(`✨ AI 估算完成（約 ${calories} kcal），確認後按「儲存」`);
     } catch (err) {
       console.error('AI quick estimate error:', err);
       if (tipBox) {
@@ -1556,6 +1697,8 @@
       setMealNutritionFieldsVisible(true);
     } finally {
       btn.disabled = false;
+      if (btnTake) btnTake.disabled = false;
+      if (btnUpload) btnUpload.disabled = false;
       btn.innerHTML = originalHtml;
     }
   }
@@ -3107,6 +3250,25 @@ ${daySummaries}
       }
     });
     document.getElementById('btnAiEstimateMeal').addEventListener('click', estimateMealWithAi);
+    document.getElementById('btnMealTakePhoto')?.addEventListener('click', () => {
+      document.getElementById('mealCameraInput')?.click();
+    });
+    document.getElementById('btnMealUploadPhotos')?.addEventListener('click', () => {
+      document.getElementById('mealGalleryInput')?.click();
+    });
+    document.getElementById('mealCameraInput')?.addEventListener('change', async (e) => {
+      await handleMealModalPhotoFiles(e.target.files);
+      e.target.value = '';
+    });
+    document.getElementById('mealGalleryInput')?.addEventListener('change', async (e) => {
+      await handleMealModalPhotoFiles(e.target.files);
+      e.target.value = '';
+    });
+    document.getElementById('mealPhotoPreviewList')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-remove-meal-photo]');
+      if (!btn) return;
+      removeMealModalPhoto(Number(btn.dataset.removeMealPhoto));
+    });
     document.getElementById('btnToggleNutritionFields').addEventListener('click', () => {
       const fieldsEl = document.getElementById('mealNutritionFields');
       const isHidden = fieldsEl.classList.contains('hidden');
@@ -3177,7 +3339,7 @@ ${daySummaries}
     });
     document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
       backdrop.addEventListener('click', (e) => {
-        if (e.target === backdrop) backdrop.classList.add('hidden');
+        if (e.target === backdrop) closeModal(backdrop.id);
       });
     });
 

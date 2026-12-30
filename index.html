@@ -842,16 +842,36 @@
           <div class="space-y-2.5">
             <div>
               <label for="mealFormName" class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-1">餐點名稱</label>
-              <input id="mealFormName" type="text" placeholder="例如：舒肥雞胸肉、烤地瓜、無糖豆漿" class="form-input" />
+              <input id="mealFormName" type="text" placeholder="例如：舒肥雞胸肉、或直接拍／傳照片" class="form-input" />
             </div>
             <div>
               <label for="mealFormWeight" class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-1">⚖️ 重量 (g) [選填]</label>
               <input id="mealFormWeight" type="number" inputmode="decimal" min="0" max="5000" step="0.1" placeholder="例如 150" class="form-input tabular-nums" />
             </div>
-            <button id="btnAiEstimateMeal" type="button"
-              class="w-full h-12 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 disabled:opacity-50 active:scale-[0.98] text-white text-base font-bold inline-flex items-center justify-center gap-1.5 shadow-sm shadow-emerald-500/20 transition">
-              <span>✨</span><span>AI 自動估算</span>
-            </button>
+
+            <!-- Compact Inline Action Row: Photo Capture / Multi-Upload + AI Estimate -->
+            <div class="flex items-center gap-2 pt-0.5">
+              <button id="btnMealTakePhoto" type="button" title="拍照辨識餐點或營養標示"
+                class="meal-photo-btn">
+                <span aria-hidden="true">📷</span><span>拍照</span>
+              </button>
+              <button id="btnMealUploadPhotos" type="button" title="上傳單張或多張餐點照片"
+                class="meal-photo-btn">
+                <span aria-hidden="true">🖼️</span><span>上傳</span>
+              </button>
+              <button id="btnAiEstimateMeal" type="button"
+                class="flex-1 min-w-0 h-10 px-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 disabled:opacity-50 active:scale-[0.98] text-white text-[15px] font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shadow-sm shadow-emerald-500/20 transition">
+                <span>✨</span><span>AI 估算</span>
+              </button>
+            </div>
+            <input id="mealCameraInput" type="file" accept="image/*" capture="environment" class="hidden" />
+            <input id="mealGalleryInput" type="file" accept="image/*" multiple class="hidden" />
+
+            <!-- Compact Horizontal Thumbnail Preview Strip (Hidden when empty) -->
+            <div id="mealPhotoPreviewBar" class="hidden">
+              <div id="mealPhotoPreviewList" class="flex items-center gap-2.5 overflow-x-auto pt-2 pb-1 px-0.5 no-scrollbar"></div>
+            </div>
+
             <button id="btnToggleNutritionFields" type="button"
               class="w-full py-1.5 text-[15px] font-semibold text-slate-500 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 flex items-center justify-center gap-1 transition">
               <span>✏️ 或自行輸入營養標示數字 ▾</span>
